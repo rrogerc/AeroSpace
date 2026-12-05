@@ -172,6 +172,16 @@ final class MacApp: AbstractApp {
         let job = prepared?.job ?? RunLoopJob(.cancellable)
         let visibility = NativeVisibilityGates.shared.get(windowId, pid: pid)
         let allowPrivateFocus = !NativeWorkspaceVisibility.shared.usesHiddenParking && PrivateWindowFocus.isEnabled
+        // Without native window hiding, the frame that brings the window back on screen is still on its way to the
+        // app, and the focus stays behind it on the AX thread
+        if let visibility, MacApp.isPlainActivation(activationOnly: activationOnly, allowPrivateFocus: allowPrivateFocus) {
+            MacApp.focusJob = NativeFocusPreparation.shared.activate(job: job, visibility: visibility) { [nsApp, pid] in
+                let state = signposter.beginInterval("activateApp", "pid: \(pid, privacy: .public)")
+                nsApp.activate(options: .activateIgnoringOtherApps)
+                signposter.endInterval("activateApp", state)
+            }
+            return
+        }
         let groupPreparation = prepared?.hasStarted == true ? prepared : nil
         let preparation = if groupPreparation == nil && (visibility != nil || NativeFocusPreparation.isEnabled) && allowPrivateFocus && monitorInfos.count == 1 && windowsCount == 1 {
             NativeFocusPreparation.shared.prepare(job: job, visibility: visibility) { [pid] in
@@ -201,6 +211,13 @@ final class MacApp: AbstractApp {
                 activate: { nsApp.activate(options: .activateIgnoringOtherApps) },
             )
         }
+    }
+
+    /// The focus of the window is nothing but the activation of its app: it's the main window of its app already, or
+    /// its only window, and the private focus, which raises the window through AX, is off. Nothing is asked of the
+    /// app then, so the focus doesn't wait for the app either: see NativeFocusPreparation.activate
+    static func isPlainActivation(activationOnly: Bool, allowPrivateFocus: Bool) -> Bool {
+        activationOnly && !allowPrivateFocus
     }
 
     /// How the window gets its active look before a workspace switch reveals and focuses it. nil if it has it already

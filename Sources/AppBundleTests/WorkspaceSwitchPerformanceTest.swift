@@ -89,6 +89,62 @@ final class WorkspaceSwitchPerformanceTest: XCTestCase {
         XCTAssertFalse(isNativeFocusOffScreen(frontmostPid: nil, windows: []))
     }
 
+    /// An app that is busy answers late: with a request of the refresh that followed the previous command, if
+    /// WindowServer makes the app wait (half a second, when another app left a transaction unfinished). A workspace
+    /// switch doesn't depend on which window has the focus, so it doesn't wait for the answer
+    func testWorkspaceSwitchDoesNotWaitForFrontmostAppThatAnswersLate() async throws {
+        let window = focusedWindow()
+        let other = TestWindow.new(id: 2, parent: focus.workspace.rootTilingContainer)
+        let app = SlowTestApp(answer: other)
+        appForTests = app
+        defer { appForTests = nil }
+
+        let answer = try await getNativeFocusedWindowBeforeCommand(.cancellable, patience: .milliseconds(20))
+        XCTAssertNil(answer)
+        XCTAssertTrue(app.isAsked)
+        // Nothing was learned, so nothing changes
+        XCTAssertTrue(lastKnownNativeFocusedWindow === window)
+        XCTAssertTrue(focus.windowOrNil === window)
+
+        // The answer comes when the switch is over. It's not the answer to anybody's question anymore
+        app.release()
+        await app.finished()
+        XCTAssertTrue(app.wasCancelled)
+        XCTAssertTrue(focus.windowOrNil === window)
+    }
+
+    func testWorkspaceSwitchTakesTheAnswerOfFrontmostAppThatAnswersInTime() async throws {
+        _ = focusedWindow()
+        let other = TestWindow.new(id: 2, parent: focus.workspace.rootTilingContainer)
+        let app = SlowTestApp(answer: other)
+        app.release() // Answers at once
+        appForTests = app
+        defer { appForTests = nil }
+
+        let answer = try await getNativeFocusedWindowBeforeCommand(.cancellable, patience: .seconds(5))
+        XCTAssertTrue(try XCTUnwrap(answer).window === other)
+        XCTAssertFalse(app.wasCancelled)
+    }
+
+    /// `close` or `fullscreen` act on the focused window, so they need to know which one it is
+    func testCommandThatActsOnTheFocusedWindowWaitsForFrontmostApp() async throws {
+        _ = focusedWindow()
+        let other = TestWindow.new(id: 2, parent: focus.workspace.rootTilingContainer)
+        let app = SlowTestApp(answer: other)
+        appForTests = app
+        defer { appForTests = nil }
+
+        let lateAnswer = Task.startUnstructured { @MainActor in
+            try await Task.sleep(for: .milliseconds(60))
+            XCTAssertTrue(app.isAsked)
+            XCTAssertFalse(app.hasAnswered) // The command is still waiting
+            app.release()
+        }
+        let answer = try await getNativeFocusedWindowBeforeCommand(.cancellable)
+        try await lateAnswer.value
+        XCTAssertTrue(try XCTUnwrap(answer).window === other)
+    }
+
     func testOldFocusReplyStaysStaleAfterSwitchingAwayAndBack() {
         let original = focus.workspace
         let token = NativeFocusRefreshToken()
@@ -208,5 +264,54 @@ final class WorkspaceSwitchPerformanceTest: XCTestCase {
             kCGWindowLayer as String: layer,
             kCGWindowBounds as String: bounds.dictionaryRepresentation,
         ]
+    }
+}
+
+
+/// The frontmost app, which answers when the test lets it
+private final class SlowTestApp: AbstractApp {
+    let pid: Int32 = 77
+    let rawAppBundleId: String? = "bobko.AeroSpace.slow-test-app"
+    let name: String? = "slow-test-app"
+    let execPath: String? = nil
+    let bundlePath: String? = nil
+    private let answer: Window?
+    private var released = false
+    private(set) var isAsked = false
+    private(set) var hasAnswered = false
+    private(set) var wasCancelled = false
+    private var waiting: CheckedContinuation<(), Never>?
+    private var whenFinished: CheckedContinuation<(), Never>?
+
+    init(answer: Window?) { self.answer = answer }
+
+    @MainActor func getFocusedWindow(_ cm: CancellationMode) async throws -> Window? {
+        isAsked = true
+        if !released { await withCheckedContinuation { waiting = $0 } }
+        hasAnswered = true
+        defer {
+            whenFinished?.resume()
+            whenFinished = nil
+        }
+        // Like AppRequestQueue.run: an AX request can't be taken back, but its late answer doesn't reach a caller that
+        // has stopped waiting
+        do {
+            try checkCancellation(cm)
+        } catch {
+            wasCancelled = true
+            throw error
+        }
+        return answer
+    }
+
+    @MainActor func release() {
+        released = true
+        waiting?.resume()
+        waiting = nil
+    }
+
+    @MainActor func finished() async {
+        if hasAnswered { return }
+        await withCheckedContinuation { whenFinished = $0 }
     }
 }

@@ -143,6 +143,46 @@ Kept as commits on top of `upstream/main` (they replay on every rebase):
   Tests: `WindowFrameUpdateTest`, `EnhancedUserInterfaceTest`,
   `WorkspaceSwitchPerformanceTest.testCommandCanReuseConfirmedNativeFocus`.
 
+- **Workspace switches don't wait for an app that is busy**: before a switch, AeroSpace asks the frontmost app which
+  of its windows has the focus, unless WindowServer shows it, and the answer comes after whatever the app is still
+  busy with. That was half a second with Zen 1.25b. While it's in the background, that Zen keeps an invisible 1x1
+  window in front of its own (`ZenActivationStandInWindow`, for Little Zen), and when Zen is activated again and
+  removes it, WindowServer waits for a CoreAnimation fence that never comes: it logs "timed out fence" 500 ms later.
+  Until then it holds the transactions that apps commit together with their layers, of every app. And an app answers
+  `AXWindows` only after its own transaction: `-[NSApplication accessibilityWindowsAttribute]` asks WindowServer for
+  the order of the windows, and waits in `SLSConnectionSynchronizeSLSCATransaction`. The refresh that follows every
+  switch asks the apps of both workspaces for `AXWindows`, so it kept their AX threads for the rest of the half second,
+  and the next switch waited behind it. With a key every 250 ms between Zen and an Electron app, 6 of 23 switches
+  waited 274 to 293 ms, and 5 of those never showed their workspace: the next key had overtaken them. Two changes:
+  - A workspace switch waits 30 ms for the answer, and goes on without it (`workspaceSwitchPatience` in
+    `Sources/AppBundle/layout/refresh.swift`, `withPatience` in `Sources/AppBundle/util/withPatience.swift`,
+    `getNativeFocusedWindowBeforeCommand`). The switch doesn't depend on the answer: it's how AeroSpace learns of a
+    focus change that it wasn't told about yet. So the price is a click on another window of the workspace, right
+    before the switch and while the app is busy: the workspace gets its focus back in the window from before the
+    click. Every other command acts on the focused window, and waits for the answer as before.
+  - A focus that is nothing but the activation of an app doesn't go through the AX thread of that app
+    (`NativeFocusPreparation.activate` in `Sources/AppBundle/nativeFocus.swift`, `MacApp.isPlainActivation`). The
+    window is the main window of its app already, or its only one, so nothing is asked of the app, and macOS is
+    asked right away, like upstream does it. That thread was busy with the same `AXWindows`, and the window of the
+    next workspace would have been on screen without the keyboard for the rest of the half second. Like every focus,
+    it waits until the window is back on the desktop. Only with `enable-native-window-hiding`: without it, the frame
+    that brings the window back on screen is still on its way to the app on that thread.
+
+  Measured with the same keys, with Zen's fence timing out as often as before (6 times in each run): every switch
+  shows its workspace. The 6 that find Zen busy show it 42 to 44 ms after the key (10 ms for the others), and
+  WindowServer makes the next app the front process 50 to 52 ms after the key. With a key every 400 ms, or with Option
+  held, it's 53 ms at the latest. The second change is faster when nothing is busy, too: the next app is the front
+  process 21 ms after the key instead of 38 (the medians of the switches that didn't wait, at a key every 250 ms). The
+  gaps around the windows, filmed like for the shadow below: clean in 28 of 28 switches between Ghostty, Spotify, the
+  Electron app and Zen. What's left: while WindowServer waits for the fence, the app of the next window can't react.
+  Its window is there and has the keyboard, but the app handles what's typed when the half second is over. Only Zen
+  can change that: `zen.widget.macos.activation-stand-in = false` in `about:config`, or a Zen without that window.
+  Probes and recordings are in the ignored directory `.local/zen-standin-stall/`.
+  Tests: `WithPatienceTest`,
+  `WorkspaceSwitchPerformanceTest.testWorkspaceSwitchDoesNotWaitForFrontmostAppThatAnswersLate` with the two tests
+  after it, and `NativeFocusPreparationTest.testPlainActivationDoesNotWaitForARequestThatTheAppIsBusyWith` with the
+  four tests after it.
+
 - **Workspace switches don't blink the window shadow**: macOS draws the window that has the keyboard with a darker
   shadow than the other windows, and it's the app of a window that tells WindowServer which of the two to draw. A
   switch can focus a window only after it's on screen, and an app takes a few frames to react (Zen and Ghostty: four

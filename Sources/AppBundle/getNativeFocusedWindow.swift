@@ -25,15 +25,24 @@ func getNativeFocusedWindow(_ cm: CancellationMode) async throws -> Window? {
     return try await focusedApp?.getFocusedWindow(cm)
 }
 
+/// The window that macOS focuses, according to the frontmost app or to WindowServer in its place
+struct NativeFocusAnswer {
+    let window: Window?
+}
+
 /// A command doesn't wait for the frontmost app if WindowServer already shows what the app would answer.
 /// Refreshes ask the app anyway.
 ///
 /// The app's answer takes two AX requests (the focused window, then its ID), and a game answers a request only every
 /// frame or two (Slay the Spire 2: 27 ms a request, and 67 ms for one in ten). WindowServer answers in about 1.5 ms,
 /// which is as fast as the quickest apps, so it's asked first before every command, not only before a workspace switch
+///
+/// `patience`: for how long the command waits if the app has to be asked after all. nil: for as long as the app
+/// takes. The result is nil if the app didn't answer in time, and the command goes on with the focus that AeroSpace
+/// knows of
 @MainActor
-func getNativeFocusedWindowBeforeCommand(_ cm: CancellationMode) async throws -> Window? {
-    guard NativeWorkspaceVisibility.shared.shouldFollowNativeFocus(nil) else { return nil }
+func getNativeFocusedWindowBeforeCommand(_ cm: CancellationMode, patience: Duration? = nil) async throws -> NativeFocusAnswer? {
+    guard NativeWorkspaceVisibility.shared.shouldFollowNativeFocus(nil) else { return NativeFocusAnswer(window: nil) }
     if !isUnitTest, let windows = getOnScreenWindowServerWindows() {
         let frontmostPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let focused = focus.windowOrNil
@@ -43,8 +52,13 @@ func getNativeFocusedWindowBeforeCommand(_ cm: CancellationMode) async throws ->
             nativeVisibility: focused.flatMap { NativeVisibilityGates.shared.get($0.windowId, pid: $0.app.pid) },
             appWindowCount: (focused?.app as? MacApp)?.windowsCount,
         )
-        if let cached { return cached }
-        if isNativeFocusOffScreen(frontmostPid: frontmostPid, windows: windows) { return lastKnownNativeFocusedWindow }
+        if let cached { return NativeFocusAnswer(window: cached) }
+        if isNativeFocusOffScreen(frontmostPid: frontmostPid, windows: windows) {
+            return NativeFocusAnswer(window: lastKnownNativeFocusedWindow)
+        }
     }
-    return try await focusedApp?.getFocusedWindow(cm)
+    guard let patience else { return NativeFocusAnswer(window: try await focusedApp?.getFocusedWindow(cm)) }
+    let answer = try await withPatience(patience) { try await focusedApp?.getFocusedWindow(cm) }
+    if answer == nil { signposter.emitEvent("nativeFocusNotAnswered") }
+    return answer.map { NativeFocusAnswer(window: $0) }
 }

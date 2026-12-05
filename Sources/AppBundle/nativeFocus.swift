@@ -113,6 +113,27 @@ final class NativeFocusPreparation: Sendable {
         }
         return result
     }
+
+    /// The focus of a window that needs nothing but the activation of its app (MacApp.isPlainActivation): `activate`
+    /// asks macOS for it, not the app. Like every focus, it waits until the window is back on the desktop. It doesn't
+    /// wait for the AX thread of the app, which can be busy with a request of a refresh for as long as the app takes
+    /// to answer it: until then the keyboard would stay in the window of the previous workspace, which nobody sees
+    /// anymore
+    @discardableResult
+    func activate(job: RunLoopJob, visibility: NativeVisibilityGate, _ activate: @Sendable @escaping () -> ()) -> RunLoopJob {
+        queue.async {
+            defer { job.complete() }
+            guard !job.isCancelled else { return }
+            ProcessInfo.processInfo.performActivity(
+                options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                reason: "Switching workspaces",
+            ) {
+                // Not if the window stays parked, or if a newer focus has cancelled the job meanwhile
+                if visibility.wait(for: job) { activate() }
+            }
+        }
+        return job
+    }
 }
 
 /// Completes focus on the destination app's worker after its frame writes. A prepared

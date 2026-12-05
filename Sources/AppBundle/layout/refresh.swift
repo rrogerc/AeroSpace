@@ -161,6 +161,15 @@ func runHeavyCompleteRefreshSession(
     }
 }
 
+/// For how long a workspace switch waits for the frontmost app to say which of its windows has the focus.
+///
+/// The switch itself doesn't depend on the answer. It's how AeroSpace learns of a focus change that it wasn't told
+/// about yet (a click on another window of the workspace right before the switch), so that the workspace gets its
+/// focus back in that window. An app answers within a millisecond or two, unless it's busy: with a request of the
+/// refresh that followed the previous command, for as long as WindowServer makes the app wait (half a second, when
+/// another app left a transaction unfinished), or with itself. A switch that waits for it happens that much later
+private let workspaceSwitchPatience: Duration = .milliseconds(30)
+
 @MainActor
 func runLightSession<T>(
     _ event: RefreshSessionEvent,
@@ -182,10 +191,10 @@ func runLightSession<T>(
     return try await $refreshSessionEvent.withValue(event) {
         if synchronizeNativeFocus {
             let focusToken = NativeFocusRefreshToken()
-            let nativeFocused = try await getNativeFocusedWindowBeforeCommand(.cancellable)
-            if let nativeFocused { try await debugWindowsIfRecording(nativeFocused, .cancellable) }
+            let nativeFocus = try await getNativeFocusedWindowBeforeCommand(.cancellable, patience: isWorkspaceSwitch ? workspaceSwitchPatience : nil)
+            if let nativeFocused = nativeFocus?.window { try await debugWindowsIfRecording(nativeFocused, .cancellable) }
             try checkCancellation()
-            if focusToken.isCurrent { updateFocusCache(nativeFocused) }
+            if let nativeFocus, focusToken.isCurrent { updateFocusCache(nativeFocus.window) }
         }
         let focusBefore = focus.windowOrNil
         let workspaceBefore = focus.workspace
