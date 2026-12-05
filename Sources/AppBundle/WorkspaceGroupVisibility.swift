@@ -42,7 +42,7 @@ struct WindowServerGroupDriver: WorkspaceGroupDriver {
     func create(_ name: String) -> UInt64 { AeroSpaceCreateWorkspaceGroup(name as CFString) }
 
     func assign(_ ids: [UInt32], to group: WorkspaceVisibilityGroup) -> Bool {
-        unsafe ids.withUnsafeBufferPointer {
+        ids.withUnsafeBufferPointer {
             unsafe AeroSpaceAssignWindowsToWorkspaceGroup($0.baseAddress, $0.count, group.id, group.name as CFString)
         }
     }

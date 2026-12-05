@@ -379,7 +379,11 @@ git push --force-with-lease origin main          # update the fork (rebase rewri
 
 ## Prerequisites (already set up here)
 
-- Swift 6.2.3 (`.swift-version`); `/usr/bin/swift` matches, so `swiftly` is not required.
+- The Swift of Xcode (6.4.2 with Xcode 27.2). Without `swiftly`, the scripts build with `/usr/bin/swift`, whatever
+  `.swift-version` says (6.3.2, which only SwiftFormat reads here). Warnings are errors in the release build, so a
+  newer Swift can stop it over code that used to compile: Swift 6.4 wanted nine `unsafe` markers gone.
+- After an update of Xcode: `sudo xcodebuild -license accept`, then `xcodebuild -runFirstLaunch`. Until the first,
+  `swift` and `xcodebuild` refuse to run. Until the second, the build of the app fails on a plug-in that doesn't load.
 - Self-signed codesign cert **`aerospace-codesign-certificate`** in Keychain. Rebuilding with the same cert keeps
   macOS Accessibility permission across reinstalls (no re-approval prompt).
 - bash 5 or newer on `PATH` (`brew install bash`): `script/setup.sh` refuses the bash 3.2 of macOS.

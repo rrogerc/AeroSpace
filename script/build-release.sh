@@ -20,7 +20,11 @@ done
 ./script/check-uncommitted-files.sh
 ./script/generate.sh --build-version "$build_version" --codesign-identity "$codesign_identity" --generate-git-hash
 
-swift build -c release --arch arm64 --arch x86_64 --product aerospace -Xswiftc -warnings-as-errors # CLI
+swift_build_cli=(build -c release --arch arm64 --arch x86_64 --product aerospace -Xswiftc -warnings-as-errors)
+swift "${swift_build_cli[@]}"
+# Where the binary ends up depends on the build system of SwiftPM, and the one of Xcode 27 has another place for it
+# than .build/apple/Products/Release. The last line: without swiftly, the swift of setup.sh prints its version first
+cli_bin_path="$(swift "${swift_build_cli[@]}" --show-bin-path 2> /dev/null | tail -n 1)"
 
 # todo: make xcodebuild use the same toolchain as swift
 # toolchain="$(plutil -extract CFBundleIdentifier raw ~/Library/Developer/Toolchains/swift-6.1-RELEASE.xctoolchain/Info.plist)"
@@ -46,7 +50,7 @@ cd -
 git checkout .
 
 cp -r "xcode/.xcode-build/Build/Products/$xcode_configuration/AeroSpace.app" .release
-cp -r .build/apple/Products/Release/aerospace .release
+cp -r "$cli_bin_path/aerospace" .release
 
 ################
 ### SIGN CLI ###

@@ -81,13 +81,13 @@ struct WindowServerHiddenParkingDriver: HiddenWindowParkingDriver {
     func create(_ name: String) -> UInt64 { AeroSpaceCreateWorkspaceGroup(name as CFString) }
 
     func hide(_ ids: [UInt32], in group: WorkspaceVisibilityGroup) -> Bool {
-        unsafe ids.withUnsafeBufferPointer {
+        ids.withUnsafeBufferPointer {
             unsafe AeroSpaceAssignWindowsToWorkspaceGroup($0.baseAddress, $0.count, group.id, group.name as CFString)
         }
     }
 
     func reveal(_ ids: [UInt32], from group: WorkspaceVisibilityGroup, home: UInt64) -> Bool {
-        unsafe ids.withUnsafeBufferPointer {
+        ids.withUnsafeBufferPointer {
             unsafe AeroSpaceReturnWindowsFromWorkspaceGroup($0.baseAddress, $0.count, group.id, group.name as CFString, home)
         }
     }

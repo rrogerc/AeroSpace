@@ -97,8 +97,8 @@ enum PrivateWindowMetadata {
         if windowIds.isEmpty { return [] }
         var output = Array(repeating: AeroSpaceWindowInfo(), count: windowIds.count)
         var count = 0
-        let error = unsafe windowIds.withUnsafeBufferPointer { ids in
-            unsafe output.withUnsafeMutableBufferPointer { records in
+        let error = windowIds.withUnsafeBufferPointer { ids in
+            output.withUnsafeMutableBufferPointer { records in
                 unsafe AeroSpaceCopyWindowInfo(ids.baseAddress, ids.count, records.baseAddress, records.count, &count)
             }
         }

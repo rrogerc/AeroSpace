@@ -650,7 +650,7 @@ struct WindowServerNewWindowDriver: NewWindowCurtainDriver {
     func windows(in group: WorkspaceVisibilityGroup) -> [UInt32]? { (AeroSpaceCopyCurtainedWindows(group.id) as? [NSNumber])?.map(\.uint32Value) }
 
     func watch(_ ids: [UInt32]) {
-        unsafe ids.withUnsafeBufferPointer { unsafe AeroSpaceWatchWindows($0.baseAddress, $0.count) }
+        ids.withUnsafeBufferPointer { unsafe AeroSpaceWatchWindows($0.baseAddress, $0.count) }
     }
 }
 

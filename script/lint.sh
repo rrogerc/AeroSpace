@@ -19,9 +19,17 @@ if sw_vers -productVersion | grep -q "^14"; then # macOS 14
     echo 'warning: periphery is disabled on macos 14'
 else
     ./script/install-dep.sh --periphery
+    # The build system of the SwiftPM of Xcode 27 builds into .build/out, and keeps its index there. Periphery looks
+    # for the index of the older build system, and doesn't build by itself when it's told where the index is
+    index_store=()
+    if grep -qs swiftbuild .build/.buildSystem_debug; then
+        swift build --build-tests > /dev/null
+        index_store=(--index-store-path .build/out)
+    fi
     # Disable superfluous comments detection because it's buggy. todo: report to periphery maintainer
     ./.deps/periphery/periphery scan --quiet \
         --strict \
         --disable-redundant-public-analysis \
-        --no-superfluous-ignore-comments
+        --no-superfluous-ignore-comments \
+        "${index_store[@]}"
 fi

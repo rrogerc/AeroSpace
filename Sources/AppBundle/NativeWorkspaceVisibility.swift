@@ -373,7 +373,7 @@ actor NativeVisibilityWorker {
         guard !windows.isEmpty else { return true }
         let state = signposter.beginInterval("submitNativeVisibility", "space: \(space, privacy: .public) count: \(windows.count, privacy: .public)")
         defer { signposter.endInterval("submitNativeVisibility", state) }
-        return unsafe windows.withUnsafeBufferPointer { buffer in
+        return windows.withUnsafeBufferPointer { buffer in
             unsafe AeroSpaceMoveWindowsToNativeSpace(buffer.baseAddress, buffer.count, space)
         }
     }
