@@ -990,9 +990,39 @@ In three of the four the dialog left before Preview had ordered it in, 133 to 13
 the build before lost. That early only a window without a tile leaves, so that was the exit. It was on the desktop
 1 to 3 ms later, and Preview showed it there. In the fourth, Preview ordered it in as it left: WindowServer had it
 ordered in and in no space, didn't put it on the desktop by itself, and the function moved it when the 50 ms that it
-gives WindowServer were over, like the build before. So a window that is ordered in and in no space isn't always
-one that WindowServer is about to place: asking whether it was ordered in before the request would tell the two
-apart, and save those 50 ms.
+gives WindowServer were over, like the build before.
+
+Those 50 ms are gone since (2026-12-09). `RaceProbe.m` orders a window of its own in around the moment it leaves a
+curtain through `AeroSpaceUncurtainWindow`, and asks WindowServer about it 25 times a millisecond meanwhile:
+
+- Ordering a window in takes WindowServer 4 to 6 ms, and a question about the window (its level, whether it's
+  ordered in) is answered only when that's over. The request that takes it out of its group doesn't wait: when the
+  window is ordered in, it's out of the curtain and in no space.
+- A window of its own at the normal level or the level of a modal panel stays like that. Of 84 windows that were
+  ordered in between 4 ms before the call and 1.5 ms after it started, 55 were being ordered in as they left, and
+  the function waited its 50 ms for each (51 to 53 ms a call, 45 to 49 ms from ordered in to on the desktop). The
+  other 29 weren't ordered in yet, and were moved right away.
+- A window that WindowServer has ordered in before the request leaves the curtain for the desktop in one step. None
+  of 88 windows that were ordered in 8 to 100 ms before the call was seen in no space.
+- A menu, a floating panel and a child window get the desktop the moment they're ordered in, in this race too (72
+  windows, no call waited).
+
+So a window that `staysWithoutDesktop` describes has no desktop to wait for once it's in no space, ordered in or
+not, and the function moves it at once. Asking before the request whether the window is ordered in, the idea of the
+day before, wouldn't have told: the answer comes when the app is done. The same windows after the change:
+
+| | Before | After |
+| --- | ---: | ---: |
+| Calls that waited 50 ms, of 84 | 55 | 0 |
+| The call for a window that is being ordered in, ms | 51.2 to 53.3 | 2.4 to 7.1 |
+| From ordered in to on the desktop, ms (the median) | 47.4 | 0.7 |
+| Windows that were ordered in before the call and that the function moved, of 88 (40 before) | 0 | 0 |
+| The call for those, ms | 0.6 to 2.4 | 0.6 to 3.0 |
+
+Most of the 2.4 to 7.1 ms is the answer to the question about the window, so the rest of its order-in. The 50 ms
+are still there for a window with a parent or a level that is ordered in and in no space, which none of the 72 was.
+`./run-race.sh -4 1.5 0.5 4` runs the race on the working tree (`REV=<revision>` for another build, `modal`, `menu`,
+`floating` or `child` as the fifth argument for another window), `./run-race.sh -100 -100 1 40` the ordinary case.
 
 With the dialog open, a switch to another workspace took it to the hidden group, and the switch back to the
 desktop, on screen and focused (twice). Two windows of the regular test app of the measurements above

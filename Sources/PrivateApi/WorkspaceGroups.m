@@ -488,7 +488,9 @@ bool AeroSpaceCurtainWindow(CGWindowID windowId, uint64_t group) {
 // it on the active desktop if it has a parent, or a level of its own (a menu, a floating panel: so at all of the 14
 // other levels that were tried, from -1 to 200). At the normal level and at the level of a modal panel it doesn't:
 // the window stays in no space, ordered in, and nobody ever sees it. Only a window that was never in a group gets
-// the desktop there too
+// the desktop there too.
+// The same if its app was ordering it in while it left its group: for WindowServer that takes 4 to 6 ms, and a
+// window that leaves its group meanwhile is ordered in and in no space afterwards
 static bool staysWithoutDesktop(const AeroSpaceNewWindowInfo *info) {
     return !info->parent && (info->level == kCGNormalWindowLevel || info->level == kCGModalPanelWindowLevel);
 }
@@ -526,15 +528,18 @@ bool AeroSpaceUncurtainWindow(CGWindowID windowId, uint64_t group, uint64_t home
                 usleep(250);
                 membership = windowGroupSpaces(windowId);
             }
-            // The window is in no space now, unless it was on the desktop before it joined the curtain.
-            // - Ordered in: WindowServer puts it on the active desktop by itself. If it doesn't, the window would
-            //   stay unseen for good, so it's moved to `home` then.
-            // - Not ordered in (its app hasn't shown it yet, or has ordered it out again): WindowServer leaves it
-            //   where it is, and some windows don't get a desktop when their app shows them either. Those get it here
+            // A window that WindowServer had ordered in is on the active desktop now: it left the curtain for the
+            // desktop in one step. So is one that was on the desktop before it joined the curtain. Any other window
+            // is in no space (its app hasn't shown it yet, has ordered it out again, or is ordering it in right now).
+            // - A window that doesn't get a desktop when its app shows it has none to wait for, ordered in or not:
+            //   it's moved to `home`.
+            // - Any other window gets the active desktop when its app has ordered it in. If it's ordered in and still
+            //   has none after 50 ms, it would stay unseen for good, so it's moved to `home` then.
+            // The question about the window is answered when its app is done ordering it in, if it's doing that
             AeroSpaceNewWindowInfo info;
             deadline = NSProcessInfo.processInfo.systemUptime + .05;
             while (!membership.count && AeroSpaceCopyNewWindowInfo(windowId, &info)) {
-                if (info.orderedIn ? NSProcessInfo.processInfo.systemUptime >= deadline : staysWithoutDesktop(&info)) {
+                if (staysWithoutDesktop(&info) || (info.orderedIn && NSProcessInfo.processInfo.systemUptime >= deadline)) {
                     return moveToDesktop(windowId, desktop);
                 }
                 if (!info.orderedIn) return true;

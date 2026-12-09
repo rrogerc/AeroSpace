@@ -338,9 +338,16 @@ Kept as commits on top of `upstream/main` (they replay on every rebase):
   them (let out before it was shown, a modal panel, ordered out again before it was let out). After, none, and the
   call takes 4 ms instead of 1 for a window that it moves, and as long as before for the others. On the installed
   build, Preview's dialog showed up 6 of 6 times: in three of the four that were watched it left the curtain before
-  Preview had ordered it in, and was on the desktop 1 to 3 ms later. A window that is in the tree and in no space
-  for another reason is still neither revealed nor focused. Details: "The dialog that nobody saw" in
-  `docs/dev/native-window-hiding.md`.
+  Preview had ordered it in, and was on the desktop 1 to 3 ms later. The fourth was being ordered in as it left.
+  That takes WindowServer 4 to 6 ms, and such a window is ordered in and in no space afterwards, like the lost ones.
+  The function used to give WindowServer 50 ms to place a window that is ordered in before it moved it, so the
+  dialog showed up 50 ms late. But a window that WindowServer has ordered in leaves the curtain for the desktop in
+  one step (none of 88 was seen in no space on the way), so there's nothing to wait for: such a window is moved at
+  once, whether it's ordered in or not. With `.local/lost-new-window/run-race.sh`, which orders its windows in as
+  they leave: 55 of 84 calls waited before and none after, and the window is on the desktop 0.7 ms after it's
+  ordered in instead of 47. Windows that were ordered in before aren't moved, as before. A window that is in the
+  tree and in no space for another reason is still neither revealed nor focused. Details: "The dialog that nobody
+  saw" in `docs/dev/native-window-hiding.md`.
 
   Only with `enable-native-window-hiding`, and not for a window that is created while a mouse button is down (a tab
   that is dragged out follows the pointer). `AEROSPACE_NEW_WINDOW_CURTAIN=0` in the environment of AeroSpace turns it
