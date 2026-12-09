@@ -13,6 +13,11 @@ struct MenuBarLabel: View {
     let itemSize = CGFloat(40)
     let itemBorderSize = CGFloat(3)
     let itemCornerRadius = CGFloat(6)
+    let gridSpacing = CGFloat(4)
+    let gridCellSize = CGSize(width: 24, height: 18)
+    let gridCellCornerRadius = CGFloat(5)
+    let gridFullscreenDotSize = CGFloat(6)
+    let gridEmptyDotSize = CGFloat(5)
 
     private var finalColor: Color {
         return color ?? (menuColorScheme == .dark ? Color.white : Color.black)
@@ -57,11 +62,7 @@ struct MenuBarLabel: View {
                         otherWorkspaces(with: workspaces)
                     }
                 case .i3Ordered:
-                    let modeItem = viewModel.trayItems.first { $0.type == .mode }
-                    if let modeItem {
-                        itemView(for: modeItem)
-                        modeSeparator(with: .monospaced)
-                    }
+                    mode
                     let orderedWorkspaces = viewModel.workspaces.filter { !$0.isEffectivelyEmpty || $0.isVisible }
                     ForEach(orderedWorkspaces, id: \.name) { item in
                         let trayItem = TrayItem(
@@ -73,8 +74,68 @@ struct MenuBarLabel: View {
                         itemView(for: trayItem)
                             .opacity(item.isVisible ? 1 : 0.5)
                     }
+                case .grid:
+                    mode
+                    grid
             }
         }
+    }
+
+    @ViewBuilder
+    private var mode: some View {
+        let modeItem = viewModel.trayItems.first { $0.type == .mode }
+        if let modeItem {
+            itemView(for: modeItem)
+            modeSeparator(with: .monospaced)
+        }
+    }
+
+    /// Two rows are as high as one item of the other styles (`itemSize`), so a cell has no room for a name: a
+    /// workspace is told by its place
+    private var grid: some View {
+        VStack(alignment: .leading, spacing: gridSpacing) {
+            ForEach(viewModel.workspaceGrid, id: \.self) { row in
+                HStack(spacing: gridSpacing) {
+                    ForEach(row, id: \.name) { gridCell(for: $0) }
+                }
+            }
+        }
+    }
+
+    /// - Solid: the focused workspace. Dimmed if it's the workspace of another monitor
+    /// - Outline: a workspace with windows
+    /// - Small dot: an empty workspace
+    /// - Dot in the middle of the first two: one of the windows is fullscreen
+    @ViewBuilder
+    private func gridCell(for workspace: WorkspaceViewModel) -> some View {
+        let shape = RoundedRectangle(cornerRadius: gridCellCornerRadius, style: .continuous)
+        let fullscreenDot = Circle().frame(width: gridFullscreenDotSize, height: gridFullscreenDotSize)
+        ZStack {
+            if workspace.isFocused || workspace.isVisible {
+                ZStack {
+                    shape
+                    if workspace.hasFullscreenWindows {
+                        fullscreenDot.blendMode(.destinationOut)
+                    }
+                }
+                .compositingGroup()
+                .opacity(workspace.isFocused ? 1 : 0.5)
+            } else if !workspace.isEffectivelyEmpty {
+                ZStack {
+                    shape.strokeBorder(lineWidth: itemBorderSize)
+                    if workspace.hasFullscreenWindows {
+                        fullscreenDot
+                    }
+                }
+                .opacity(0.7)
+            } else {
+                Circle()
+                    .frame(width: gridEmptyDotSize, height: gridEmptyDotSize)
+                    .opacity(0.4)
+            }
+        }
+        .foregroundStyle(finalColor)
+        .frame(width: gridCellSize.width, height: gridCellSize.height)
     }
 
     private var squares: some View {

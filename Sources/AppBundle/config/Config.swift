@@ -48,6 +48,9 @@ struct Config: ConvenienceMutable {
     var accordionPadding: Int = 30
     var enableNormalizationOppositeOrientationForNestedContainers: Bool = true
     var persistentWorkspaces: OrderedSet<String> = []
+    /// Not an option of the config: the workspaces that its bindings go to or move windows to, the ones that it
+    /// assigns to monitors, and the persistent ones. They don't all exist: an empty workspace is forgotten
+    var namedWorkspaces: OrderedSet<String> = []
     var execOnWorkspaceChange: [String] = [] // todo deprecate
     var keyMapping = KeyMapping()
     var execConfig: ExecConfig = ExecConfig()

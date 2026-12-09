@@ -22,11 +22,13 @@ struct MenuBarSettings {
 enum MenuBarStyle: String, CaseIterable, Identifiable, Equatable, Hashable {
     case i3
     case i3Ordered
+    case grid
     var id: String { rawValue }
     var title: String {
         switch self {
             case .i3: "i3 style grouped"
             case .i3Ordered: "i3 style ordered"
+            case .grid: "All workspaces in two rows"
         }
     }
 }

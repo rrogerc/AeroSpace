@@ -190,6 +190,28 @@ final class ConfigTest: XCTestCase {
         assertEquals(result.config.persistentWorkspaces.sorted(), ["1", "2", "3", "4"])
     }
 
+    func testWorkspacesThatConfigNames() {
+        let result = parseConfig(
+            """
+            config-version = 2
+            persistent-workspaces = ['mail']
+            [mode.main.binding]
+                alt-1 = 'workspace 1'
+                alt-q = 'workspace ′1'
+                alt-shift-2 = ['move-node-to-workspace 2', 'focus left']
+                alt-tab = 'workspace-back-and-forth'
+            [mode.service.binding]
+                g = 'workspace games'
+            [workspace-to-monitor-force-assignment]
+                side = 'secondary'
+            """,
+        )
+        assertEquals(result.errors, [])
+        // Only the persistent ones exist while they're empty
+        assertEquals(result.config.persistentWorkspaces.sorted(), ["mail"])
+        assertEquals(result.config.namedWorkspaces.sorted(), ["1", "2", "games", "mail", "side", "′1"])
+    }
+
     func testUnknownTopLevelKeyParseError() {
         let result = parseConfig(
             """

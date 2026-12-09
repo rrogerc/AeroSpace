@@ -395,6 +395,32 @@ Kept as commits on top of `upstream/main` (they replay on every rebase):
   `MenuBarLabel.swift`, `MenuBar.swift` and `TrayMenuModel.swift` next to it. `trayText` stays: it's the
   accessibility label of the image, and what the menu bar shows if the image can't be rendered.
 
+- **Menu bar style "All workspaces in two rows"**: a third style of the "Menu bar style" submenu (`MenuBarStyle.grid`,
+  not the default). It shows every workspace at once, in two rows, with the first half of them on top: with
+  workspaces `1` to `5` on the number keys and `′1` to `′5` on Q to T, a workspace is where its key is. Two rows are
+  as high as one item of the i3 styles (20 points, the menu bar has 22), so a cell is 12 by 9 points and has no room
+  for a name. What a cell says (`gridCell` in `Sources/AppBundle/ui/MenuBarLabel.swift`):
+  - Solid: the focused workspace. Solid and dimmed: the workspace that another monitor shows.
+  - Outline: a workspace with windows.
+  - Small dot: an empty workspace.
+  - A dot in the middle of a solid or outlined cell: one of its windows is fullscreen.
+
+  A focused workspace looks the same with and without windows: it's the one on screen. The mode and the warning of
+  the config are left of the grid, as in "i3 style ordered".
+  An empty workspace doesn't exist for AeroSpace unless it's persistent or on screen, so the grid can't go by
+  `Workspace.all` alone, or cells would come and go. It also shows the workspaces that the config names
+  (`Config.namedWorkspaces`, filled in by `parseConfig`): the ones that a binding goes to or moves a window to, the
+  ones that are assigned to a monitor, and the persistent ones. That's what upstream took for the persistent
+  workspaces with `config-version = 1`, and its code for that is where `namedWorkspaces` comes from. The rows are put
+  together by `workspaceGridRows` in `Sources/AppBundle/ui/TrayMenuModel.swift`, on every update of the tray
+  (`TrayMenuModel.workspaceGrid`). The rows aren't configured: a workspace that sorts into the first half lands in
+  the top row, so an eleventh workspace can shift the others by one cell.
+  Four looks were drawn before this one (`sketch.swift` rendered them with `ImageRenderer`, in a temporary
+  directory that's gone): brightness for the focus made a fullscreen workspace as loud as the focused one, and corner
+  brackets for fullscreen were a blur at this size. No unit test of the drawing: checked by rendering `MenuBarLabel`
+  to an image for five situations, on a light and a dark menu bar.
+  Tests: `WorkspaceGridTest`, `ConfigTest.testWorkspacesThatConfigNames`.
+
 - **The repo is laid out for this fork**: upstream's layout serves a project with CI, a website, releases and brew
   casks. Three changes:
   - Deleted, because only upstream's own project needs it: `.github/` (CI, issue and PR templates, funding),

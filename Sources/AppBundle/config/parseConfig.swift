@@ -275,20 +275,22 @@ struct ParseConfigResult {
         config.modes = modes
     }
 
+    let workspacesOfBindingsAndMonitors = (config.modes.values.lazy
+        .flatMap { (mode: Mode) -> [HotkeyBinding] in Array(mode.bindings.values) }
+        .flatMap { (binding: HotkeyBinding) -> [String] in
+            let commands = binding.commands.flatten()
+            return commands.filterIsInstance(of: WorkspaceCommand.self).compactMap { $0.args.target.val.workspaceNameOrNil()?.raw } +
+                commands.filterIsInstance(of: MoveNodeToWorkspaceCommand.self).compactMap { $0.args.target.val.workspaceNameOrNil()?.raw }
+        }
+        + (config.workspaceToMonitorForceAssignment).keys)
+        .toOrderedSet()
     if config.configVersion <= ._1 {
         if rawTable.keys.contains(persistentWorkspacesKey) {
             c.errors += [.init(.rootKey(persistentWorkspacesKey), "This config option is only available since 'config-version = 2'")]
         }
-        config.persistentWorkspaces = (config.modes.values.lazy
-            .flatMap { (mode: Mode) -> [HotkeyBinding] in Array(mode.bindings.values) }
-            .flatMap { (binding: HotkeyBinding) -> [String] in
-                let commands = binding.commands.flatten()
-                return commands.filterIsInstance(of: WorkspaceCommand.self).compactMap { $0.args.target.val.workspaceNameOrNil()?.raw } +
-                    commands.filterIsInstance(of: MoveNodeToWorkspaceCommand.self).compactMap { $0.args.target.val.workspaceNameOrNil()?.raw }
-            }
-            + (config.workspaceToMonitorForceAssignment).keys)
-            .toOrderedSet()
+        config.persistentWorkspaces = workspacesOfBindingsAndMonitors
     }
+    config.namedWorkspaces = workspacesOfBindingsAndMonitors.union(config.persistentWorkspaces)
 
     if config.enableNormalizationFlattenContainers {
         let containsSplitCommand = config.modes.values.lazy.flatMap { $0.bindings.values }
