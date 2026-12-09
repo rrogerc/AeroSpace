@@ -903,6 +903,77 @@ their birth, without a second request, and their frames went from where Zen put 
 fourteenth was the fourth in a row: its tile is 272 points high, and a Zen window 495 at the least. And Ghostty
 again, 32 windows (five of them 300 ms apart): all in their tile.
 
+### The dialog that nobody saw (2026-12-08)
+
+A click on Preview in the Dock, with no document open, makes Preview show its "Open" dialog. On build `a753902c`
+(macOS 27.2.1, 26B131) it never showed up. The workspace looked empty, the tray showed it as taken, and
+`list-windows` had a floating window of Preview on it. Half an hour later WindowServer still had the window: 880 by
+448 points in the middle of the screen, ordered in, at the normal level, without a parent, and in no space at all.
+Not on the desktop, not in the hidden group, not behind the curtain. The windows of the other hidden workspaces
+were in the hidden group, as they should be.
+
+The system log, in ms after the Dock made Preview the front process (the signposts of AeroSpace aren't kept, so
+what AeroSpace did isn't in it):
+
+| | ms |
+| --- | ---: |
+| WindowServer knows the window of the dialog | 25 |
+| Preview asks the service that draws the dialog for it (`beginServicePanel`) | 152 |
+| The dialog is the key window of Preview | 194 |
+| WindowManager: the order of the windows and the visible ones have changed | 203 to 233 |
+| The app that was frontmost before is the front process again. Preview isn't active again after that | 690 |
+
+What WindowServer does with a window that leaves a group, with a probe that sends windows of its own through
+`AeroSpaceUncurtainWindow` (`.local/lost-new-window/`):
+
+- A window that is ordered in, and taken out of its only group, is on the active desktop a moment later. That's
+  what the curtain is for.
+- A window that isn't ordered in is left in no space. When its app shows it then, WindowServer gives it the desktop
+  if it has a parent (a child window that is attached to a window on the desktop), or a level of its own: at each
+  of the 14 other levels that were tried (-1, 1 to 4, 7, 9, 19, 20, 24, 25, 101, 102, 200). At the normal level and
+  at the level of a modal panel (8) it gives it nothing. The window is ordered in, in no space, and not on screen,
+  also after its app has ordered it out and shown it again.
+- The same for a window that its app showed behind the curtain and ordered out again before it left.
+- A window that was never in a group gets the desktop when it's shown, at the normal level too. So it's the group
+  that the window was in once that makes the difference.
+- A window that is lost like that is on screen right away when it's moved to the desktop.
+
+`AeroSpaceUncurtainWindow` moved a window to the desktop only if it was ordered in and WindowServer hadn't done it
+within 50 ms. And the curtain lets windows out that aren't ordered in: a window that its app hasn't shown after 5 s,
+every window when the curtain is deactivated, a window that gets a level before it's shown (a modal panel), and a
+window without a tile, which leaves at the first layout after AeroSpace has it in its tree. Which one it was with
+Preview's dialog isn't recorded. The last one is the likely one: the dialog is in the tree, so AeroSpace found it
+while it was behind the curtain (a window in no space isn't registered), and an app answers AX about a window once
+it's its key window, before WindowServer has it on screen (see above: 10 to 15 ms with Ghostty). Preview was
+active only for those 690 ms, so that's when it ordered the dialog in.
+
+Once it's lost, nothing brings it back. `HiddenWindowParkingWorker.apply` reveals a window that is in the hidden
+group, hides one that is on the desktop, and opens the gate for frames and focus only for a window on the desktop.
+A window in no space is none of that, so a switch to its workspace neither shows nor focuses it. Its app still has
+it, so it stays in the tree.
+
+Now `AeroSpaceUncurtainWindow` moves a window that isn't ordered in to the desktop itself, if it's one that
+WindowServer wouldn't put there later: no parent, and the normal level or the level of a modal panel
+(`staysWithoutDesktop`, `moveToDesktop`). Its app shows it on the desktop, where it put it, and AeroSpace manages
+it from there like a window that never had a curtain. A window that its app has shown, a menu, a floating panel and
+a window that has its parent leave as before.
+
+The probe, on `a753902c` and with the change, two runs each (one for the sheet):
+
+| The window | Before | After | The call before, ms | After, ms |
+| --- | --- | --- | ---: | ---: |
+| Shown behind the curtain, then let out | seen | seen | 2.2 to 2.6 | 2.0 to 2.7 |
+| Let out before its app shows it | lost | seen | 0.9 to 1.1 | 3.8 to 4.0 |
+| A modal panel, let out when it has its level, before its app shows it | lost | seen | 0.9 to 1.0 | 3.8 to 3.9 |
+| A menu, let out when it has its level, before its app shows it | seen | seen | 1.0 to 1.1 | 0.8 to 1.0 |
+| Shown, ordered out again, let out, shown again | lost | seen | 0.9 to 1.0 | 3.6 to 3.8 |
+| Let out, then attached to a parent, which shows it | seen | seen | 0.8 to 1.0 | 3.0 to 3.9 |
+| With its parent before it's shown (a sheet, a popover), let out, shown with the parent | seen | seen | 0.5 | 0.5 |
+
+The call runs on a thread of the curtain, not on the main thread. Not tried: Preview's dialog on an installed
+build with the change. What's left: a window that is in the tree and in no space for another reason is still
+neither revealed nor focused, and a dialog that was lost before the change stays lost until its app closes it.
+
 ### What it costs
 
 - A new window is seen later than it used to be seen in the wrong place: 138 ms after its birth instead of 57 with
@@ -949,4 +1020,5 @@ probe on one clock), `proper.py` (install and restore the layouts). The probe ta
 (the curtain of the probe), `kind-*` (what WindowServer knows), `new-1` to `new-3` and `t1-*` (earlier builds),
 `final-2`, `final-3`, `t4-*`, `zen-1` and `zen-2` (the numbers above), `real-cmd-n-before` (the log of the eleven
 windows that were opened by hand), `base-keys-*`, `fix-keys-*`, `fix-stress-*` and `stubborn-*` (the frame that
-nobody asked for).
+nobody asked for). The probe of the dialog that nobody saw is in `.local/lost-new-window/`: `LostWindowProbe.m`, and
+`run.sh`, which builds it with `Sources/PrivateApi` of the working tree or of a revision (`./run.sh a753902c`).

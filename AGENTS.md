@@ -320,6 +320,26 @@ Kept as commits on top of `upstream/main` (they replay on every rebase):
   asked before every batch, and so is every app before the frame of a window behind the curtain
   (`EnhancedUserInterface.acquireForBatch(askFirst:)`, `wasEverEnabled`).
 
+  And no window leaves the curtain for nowhere. WindowServer puts a window that is taken out of its only group on
+  the desktop by itself, but only if the window is ordered in. One that isn't (its app hasn't shown it yet, or has
+  ordered it out again) is left in no space, and when its app shows it then, it gets the desktop only if it has a
+  parent or a level of its own (a menu, a floating panel). At the normal level and at the level of a modal panel it
+  stays as it is: ordered in, in no space, never on screen, also if its app shows it again. The curtain let windows
+  out like that: a window that its app didn't show within 5 s, every window when the curtain was deactivated, and
+  a dialog that AeroSpace found through AX before WindowServer had it ordered in (it has no tile, so the layout
+  that finds it lets it out). Preview's "Open" dialog (a click on Preview in the Dock, with no document open) ended
+  up like that: a floating window in the tree, on a workspace that looked empty and that the tray showed as taken.
+  `HiddenWindowParkingWorker` reveals only what is in the hidden group and focuses only what is on the desktop, so
+  no switch to the workspace showed or focused it. Now `AeroSpaceUncurtainWindow` moves such a window to the desktop
+  itself, and its app shows it there (`staysWithoutDesktop`, `moveToDesktop` in
+  `Sources/PrivateApi/WorkspaceGroups.m`). Every window that its app has shown leaves as before, and so do menus,
+  floating panels and windows with a parent that it hasn't. No unit test, it's WindowServer behavior: checked with
+  `.local/lost-new-window/run.sh`, which sends windows of its own through the function. Before, it lost three of
+  them (let out before it was shown, a modal panel, ordered out again before it was let out). After, none, and the
+  call takes 4 ms instead of 1 for a window that it moves, and as long as before for the others. Not tried:
+  Preview's dialog on an installed build. A window that is in the tree and in no space for another reason is still
+  neither revealed nor focused. Details: "The dialog that nobody saw" in `docs/dev/native-window-hiding.md`.
+
   Only with `enable-native-window-hiding`, and not for a window that is created while a mouse button is down (a tab
   that is dragged out follows the pointer). `AEROSPACE_NEW_WINDOW_CURTAIN=0` in the environment of AeroSpace turns it
   off. Also touches `Sources/AppBundle/NativeWorkspaceVisibility.swift` (the curtain exists while windows are

@@ -747,12 +747,15 @@ private final class CurtainTestDriver: NewWindowCurtainDriver, Sendable {
         }
     }
 
+    /// Like AeroSpaceUncurtainWindow: a window that its app hasn't shown yet is on the desktop too, unless
+    /// WindowServer puts it there when it's shown (a child window, a window with a level of its own)
     func show(_ id: UInt32, from group: WorkspaceVisibilityGroup, home: UInt64) -> Bool {
         state.withLock { state in
             if state.failShow { return false }
             state.shown.append(id)
             let isOrderedIn = state.windows[id]?.isOrderedIn == true
-            state.windows[id]?.spaces = isOrderedIn ? [home] : []
+            let staysWithoutDesktop = state.windows[id].map { $0.parent == 0 && ($0.level == 0 || $0.level == 8) } == true
+            state.windows[id]?.spaces = isOrderedIn || staysWithoutDesktop ? [home] : []
             if isOrderedIn && !state.staysOffScreen { state.onScreen.insert(id) }
             return true
         }

@@ -158,7 +158,8 @@ bool AeroSpacePrepareCurtainGroup(uint64_t group, CFStringRef uniqueName);
 // doesn't join it while it's in the group, so it's in the group only.
 bool AeroSpaceCurtainWindow(CGWindowID windowId, uint64_t group);
 // Waits until the window is out of the group. A window that is ordered in is on a desktop afterwards (on `home`,
-// if WindowServer didn't put it on the active one by itself).
+// if WindowServer didn't put it on the active one by itself). So is a window that isn't ordered in, if WindowServer
+// wouldn't give it a desktop when its app shows it: a window of its own, or a modal panel.
 bool AeroSpaceUncurtainWindow(CGWindowID windowId, uint64_t group, uint64_t home);
 // The windows that are in the group (CFNumber). NULL if WindowServer can't be asked
 CFArrayRef AeroSpaceCopyCurtainedWindows(uint64_t group) CF_RETURNS_RETAINED;

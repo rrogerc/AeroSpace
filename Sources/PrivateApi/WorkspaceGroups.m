@@ -484,6 +484,31 @@ bool AeroSpaceCurtainWindow(CGWindowID windowId, uint64_t group) {
     }
 }
 
+// A window that has been in a group, is in no space, and isn't ordered in. When its app shows it, WindowServer puts
+// it on the active desktop if it has a parent, or a level of its own (a menu, a floating panel: so at all of the 14
+// other levels that were tried, from -1 to 200). At the normal level and at the level of a modal panel it doesn't:
+// the window stays in no space, ordered in, and nobody ever sees it. Only a window that was never in a group gets
+// the desktop there too
+static bool staysWithoutDesktop(const AeroSpaceNewWindowInfo *info) {
+    return !info->parent && (info->level == kCGNormalWindowLevel || info->level == kCGModalPanelWindowLevel);
+}
+
+// Like awaitMemberships, for a window that its app may not have shown yet: CGWindowList has no record of a window
+// without a size, so it can't say whether such a window was closed
+static bool moveToDesktop(CGWindowID windowId, NSNumber *desktop) {
+    if (!submitMove(@[@(windowId)], desktop.unsignedLongLongValue, 15)) return false;
+    double deadline = NSProcessInfo.processInfo.systemUptime + 1;
+    do {
+        NSArray<NSNumber *> *membership = windowGroupSpaces(windowId);
+        if ([membership isEqual:@[desktop]]) return true;
+        AeroSpaceNewWindowInfo info;
+        // Closed meanwhile: nothing is left to wait for
+        if (membership && !membership.count && !AeroSpaceCopyNewWindowInfo(windowId, &info)) return true;
+        usleep(250);
+    } while (NSProcessInfo.processInfo.systemUptime < deadline);
+    return false;
+}
+
 bool AeroSpaceUncurtainWindow(CGWindowID windowId, uint64_t group, uint64_t home) {
     if (!windowId || !group || !home || !AeroSpaceWindowSwapAvailable()) return false;
     NSNumber *desktop = @(home);
@@ -501,14 +526,18 @@ bool AeroSpaceUncurtainWindow(CGWindowID windowId, uint64_t group, uint64_t home
                 usleep(250);
                 membership = windowGroupSpaces(windowId);
             }
-            // WindowServer puts a window that is ordered in, and in no space, on the active desktop by itself.
-            // If it doesn't, the window would stay unseen for good
+            // The window is in no space now, unless it was on the desktop before it joined the curtain.
+            // - Ordered in: WindowServer puts it on the active desktop by itself. If it doesn't, the window would
+            //   stay unseen for good, so it's moved to `home` then.
+            // - Not ordered in (its app hasn't shown it yet, or has ordered it out again): WindowServer leaves it
+            //   where it is, and some windows don't get a desktop when their app shows them either. Those get it here
             AeroSpaceNewWindowInfo info;
             deadline = NSProcessInfo.processInfo.systemUptime + .05;
-            while (!membership.count && AeroSpaceCopyNewWindowInfo(windowId, &info) && info.orderedIn) {
-                if (NSProcessInfo.processInfo.systemUptime >= deadline) {
-                    return submitMove(@[window], desktop.unsignedLongLongValue, 15) && awaitMemberships(@[window], @[desktop], 250);
+            while (!membership.count && AeroSpaceCopyNewWindowInfo(windowId, &info)) {
+                if (info.orderedIn ? NSProcessInfo.processInfo.systemUptime >= deadline : staysWithoutDesktop(&info)) {
+                    return moveToDesktop(windowId, desktop);
                 }
+                if (!info.orderedIn) return true;
                 usleep(250);
                 membership = windowGroupSpaces(windowId);
                 if (!membership) return false;
