@@ -48,11 +48,8 @@ struct MenuBarLabel: View {
                     .foregroundStyle(finalColor)
                     .frame(width: itemSize, height: itemSize)
             }
-            let style = style ?? viewModel.experimentalUISettings.displayStyle
+            let style = style ?? viewModel.menuBarSettings.style
             switch style {
-                case .monospacedText: getText(for: .monospaced)
-                case .systemText: getText(for: .default)
-                case .squares: squares
                 case .i3:
                     squares
                     let workspaces = viewModel.workspaces.filter { !$0.isEffectivelyEmpty && !$0.isVisible }
@@ -78,12 +75,6 @@ struct MenuBarLabel: View {
                     }
             }
         }
-    }
-
-    private func getText(for design: Font.Design) -> some View {
-        Text(viewModel.trayText)
-            .font(.system(.largeTitle, design: design))
-            .foregroundStyle(finalColor)
     }
 
     private var squares: some View {

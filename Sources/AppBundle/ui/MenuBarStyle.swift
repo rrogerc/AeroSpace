@@ -1,52 +1,45 @@
 import SwiftUI
 
-struct ExperimentalUISettings {
-    var displayStyle: MenuBarStyle {
+struct MenuBarSettings {
+    /// Upstream's name of the key, so a style that was picked before is still picked
+    private static let styleKey = "displayStyle"
+
+    var style: MenuBarStyle {
         get {
-            switch UserDefaults.standard.string(forKey: ExperimentalUISettingsItems.displayStyle.rawValue) {
-                case let value?: MenuBarStyle(rawValue: value) ?? .monospacedText
-                case nil: .monospacedText
+            switch UserDefaults.standard.string(forKey: Self.styleKey) {
+                // A saved style can be one that doesn't exist any more
+                case let value?: MenuBarStyle(rawValue: value) ?? .i3Ordered
+                case nil: .i3Ordered
             }
         }
         set {
-            UserDefaults.standard.setValue(newValue.rawValue, forKey: ExperimentalUISettingsItems.displayStyle.rawValue)
+            UserDefaults.standard.setValue(newValue.rawValue, forKey: Self.styleKey)
             UserDefaults.standard.synchronize()
         }
     }
 }
 
 enum MenuBarStyle: String, CaseIterable, Identifiable, Equatable, Hashable {
-    case monospacedText
-    case systemText
-    case squares
     case i3
     case i3Ordered
     var id: String { rawValue }
     var title: String {
         switch self {
-            case .monospacedText: "Monospaced font"
-            case .systemText: "System font"
-            case .squares: "Square images"
             case .i3: "i3 style grouped"
             case .i3Ordered: "i3 style ordered"
         }
     }
 }
 
-enum ExperimentalUISettingsItems: String {
-    case displayStyle
-}
-
 @MainActor
-func getExperimentalUISettingsMenu(viewModel: TrayMenuModel) -> some View {
+func getMenuBarStyleMenu(viewModel: TrayMenuModel) -> some View {
     let color = AppearanceTheme.current == .dark ? Color.white : Color.black
     return Menu {
-        Text("Menu bar style (macOS 14 or later):")
         ForEach(MenuBarStyle.allCases, id: \.id) { style in
             MenuBarStyleButton(style: style, color: color).environmentObject(viewModel)
         }
     } label: {
-        Text("Experimental UI Settings (No stability guarantees)")
+        Text("Menu bar style")
     }
 }
 
@@ -58,9 +51,9 @@ struct MenuBarStyleButton: View {
 
     var body: some View {
         Button {
-            viewModel.experimentalUISettings.displayStyle = style
+            viewModel.menuBarSettings.style = style
         } label: {
-            Toggle(isOn: .constant(viewModel.experimentalUISettings.displayStyle == style)) {
+            Toggle(isOn: .constant(viewModel.menuBarSettings.style == style)) {
                 MenuBarLabel(style: style, color: color)
                     .environmentObject(viewModel)
                 Text(" -  " + style.title)

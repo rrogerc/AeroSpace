@@ -386,6 +386,15 @@ Kept as commits on top of `upstream/main` (they replay on every rebase):
   deleted `Sources/Common/model/sponsorshipPrompts.swift`). If upstream changes the prompts, a rebase conflicts on
   the deleted file: keep it deleted.
 
+- **Of upstream's menu bar styles, only the i3 ones are left**: upstream's "Experimental UI Settings (No stability
+  guarantees)" submenu of the tray menu is "Menu bar style", with "i3 style grouped" and "i3 style ordered". The
+  monospaced font, the system font and the square images are gone, with the code that only they used. Without a
+  saved style, or with a saved one that is gone, it's "i3 style ordered" (upstream: the monospaced font). The style
+  is still saved as `displayStyle` in the defaults of the app. `Sources/AppBundle/ui/MenuBarStyle.swift` is upstream's
+  `ExperimentalUISettings.swift` (`MenuBarSettings` was `ExperimentalUISettings`), and the change also touches
+  `MenuBarLabel.swift`, `MenuBar.swift` and `TrayMenuModel.swift` next to it. `trayText` stays: it's the
+  accessibility label of the image, and what the menu bar shows if the image can't be rendered.
+
 - **The repo is laid out for this fork**: upstream's layout serves a project with CI, a website, releases and brew
   casks. Three changes:
   - Deleted, because only upstream's own project needs it: `.github/` (CI, issue and PR templates, funding),
