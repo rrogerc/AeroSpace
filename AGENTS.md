@@ -399,14 +399,18 @@ Kept as commits on top of `upstream/main` (they replay on every rebase):
   not the default). It shows every workspace at once, in two rows, with the first half of them on top: with
   workspaces `1` to `5` on the number keys and `′1` to `′5` on Q to T, a workspace is where its key is. Two rows are
   as high as one item of the i3 styles (20 points, the menu bar has 22), so a cell is 12 by 9 points and has no room
-  for a name. What a cell says (`gridCell` in `Sources/AppBundle/ui/MenuBarLabel.swift`):
-  - Solid: the focused workspace. Solid and dimmed: the workspace that another monitor shows.
-  - Outline: a workspace with windows.
-  - Small dot: an empty workspace.
-  - A dot in the middle of a solid or outlined cell: one of its windows is fullscreen.
+  for a name. A box is a workspace with windows and a dot is an empty one, and white and filled is the focused
+  one (`gridCell` in `Sources/AppBundle/ui/MenuBarLabel.swift`):
+  - Solid box: the focused workspace, with windows.
+  - Big dot: the focused workspace, empty.
+  - Outline: another workspace with windows.
+  - Small dot: another empty workspace.
+  - A dot in the middle of a box: one of its windows is fullscreen.
+  - The workspace that another monitor shows looks like the focused one, dimmed.
 
-  A focused workspace looks the same with and without windows: it's the one on screen. The mode and the warning of
-  the config are left of the grid, as in "i3 style ordered".
+  At first the focused workspace was a solid box with and without windows (it's the one on screen), and in use that
+  was the one cell that didn't say whether something is there. The mode and the warning of the config are left of
+  the grid, as in "i3 style ordered".
   An empty workspace doesn't exist for AeroSpace unless it's persistent or on screen, so the grid can't go by
   `Workspace.all` alone, or cells would come and go. It also shows the workspaces that the config names
   (`Config.namedWorkspaces`, filled in by `parseConfig`): the ones that a binding goes to or moves a window to, the

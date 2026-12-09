@@ -18,6 +18,7 @@ struct MenuBarLabel: View {
     let gridCellCornerRadius = CGFloat(5)
     let gridFullscreenDotSize = CGFloat(6)
     let gridEmptyDotSize = CGFloat(5)
+    let gridFocusedEmptyDotSize = CGFloat(12)
 
     private var finalColor: Color {
         return color ?? (menuColorScheme == .dark ? Color.white : Color.black)
@@ -102,10 +103,14 @@ struct MenuBarLabel: View {
         }
     }
 
-    /// - Solid: the focused workspace. Dimmed if it's the workspace of another monitor
-    /// - Outline: a workspace with windows
-    /// - Small dot: an empty workspace
-    /// - Dot in the middle of the first two: one of the windows is fullscreen
+    /// A box is a workspace with windows, and a dot is an empty one. White and filled is the focused one:
+    /// - Solid box: the focused workspace, with windows
+    /// - Big dot: the focused workspace, empty
+    /// - Outline: another workspace with windows
+    /// - Small dot: another empty workspace
+    /// - Dot in the middle of a box: one of the windows is fullscreen
+    ///
+    /// The workspace of another monitor looks like the focused one, dimmed
     @ViewBuilder
     private func gridCell(for workspace: WorkspaceViewModel) -> some View {
         let shape = RoundedRectangle(cornerRadius: gridCellCornerRadius, style: .continuous)
@@ -113,9 +118,13 @@ struct MenuBarLabel: View {
         ZStack {
             if workspace.isFocused || workspace.isVisible {
                 ZStack {
-                    shape
-                    if workspace.hasFullscreenWindows {
-                        fullscreenDot.blendMode(.destinationOut)
+                    if workspace.isEffectivelyEmpty {
+                        Circle().frame(width: gridFocusedEmptyDotSize, height: gridFocusedEmptyDotSize)
+                    } else {
+                        shape
+                        if workspace.hasFullscreenWindows {
+                            fullscreenDot.blendMode(.destinationOut)
+                        }
                     }
                 }
                 .compositingGroup()
