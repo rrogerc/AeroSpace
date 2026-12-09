@@ -1024,6 +1024,14 @@ are still there for a window with a parent or a level that is ordered in and in 
 `./run-race.sh -4 1.5 0.5 4` runs the race on the working tree (`REV=<revision>` for another build, `modal`, `menu`,
 `floating` or `child` as the fifth argument for another window), `./run-race.sh -100 -100 1 40` the ordinary case.
 
+With Preview the race is rare, so the installed build shows less. Right before the install, on `6b7e2a08`, the
+dialog was never ordered in and in no space in 18 openings (`live-rounds.py`, ten of them with every core busy to
+shift the timing): one of four the day before, none of 18 now. On `95ddf707` it was on screen in 20 of 20, and the
+watcher never had it ordered in and in no space. That's all it can say: a dialog that races is in that state for
+under a millisecond now, and the watcher asks once a millisecond. Twenty panels of a regular test app that get the
+level of a modal panel 0 to 9 ms before they're ordered in (`ModalApp.m`) were on the desktop 2 ms after they were
+ordered in or sooner, but for one (6.6 ms). The build before wasn't run on those.
+
 With the dialog open, a switch to another workspace took it to the hidden group, and the switch back to the
 desktop, on screen and focused (twice). Two windows of the regular test app of the measurements above
 (`spawn-app regular`, `immediate`) went the usual way: shown behind the curtain, on the desktop 68 and 21 ms later,
