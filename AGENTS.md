@@ -336,9 +336,11 @@ Kept as commits on top of `upstream/main` (they replay on every rebase):
   floating panels and windows with a parent that it hasn't. No unit test, it's WindowServer behavior: checked with
   `.local/lost-new-window/run.sh`, which sends windows of its own through the function. Before, it lost three of
   them (let out before it was shown, a modal panel, ordered out again before it was let out). After, none, and the
-  call takes 4 ms instead of 1 for a window that it moves, and as long as before for the others. Not tried:
-  Preview's dialog on an installed build. A window that is in the tree and in no space for another reason is still
-  neither revealed nor focused. Details: "The dialog that nobody saw" in `docs/dev/native-window-hiding.md`.
+  call takes 4 ms instead of 1 for a window that it moves, and as long as before for the others. On the installed
+  build, Preview's dialog showed up 6 of 6 times: in three of the four that were watched it left the curtain before
+  Preview had ordered it in, and was on the desktop 1 to 3 ms later. A window that is in the tree and in no space
+  for another reason is still neither revealed nor focused. Details: "The dialog that nobody saw" in
+  `docs/dev/native-window-hiding.md`.
 
   Only with `enable-native-window-hiding`, and not for a window that is created while a mouse button is down (a tab
   that is dragged out follows the pointer). `AEROSPACE_NEW_WINDOW_CURTAIN=0` in the environment of AeroSpace turns it

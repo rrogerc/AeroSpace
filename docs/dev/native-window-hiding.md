@@ -970,9 +970,40 @@ The probe, on `a753902c` and with the change, two runs each (one for the sheet):
 | Let out, then attached to a parent, which shows it | seen | seen | 0.8 to 1.0 | 3.0 to 3.9 |
 | With its parent before it's shown (a sheet, a popover), let out, shown with the parent | seen | seen | 0.5 | 0.5 |
 
-The call runs on a thread of the curtain, not on the main thread. Not tried: Preview's dialog on an installed
-build with the change. What's left: a window that is in the tree and in no space for another reason is still
-neither revealed nor focused, and a dialog that was lost before the change stays lost until its app closes it.
+The call runs on a thread of the curtain, not on the main thread.
+
+On the installed build (`6b7e2a08`), Preview's dialog was on screen all 6 times that WindowServer was asked: once
+after Preview was started, and five times after it was opened again while it ran without a window
+(`open -a Preview`, which does what a click in the Dock does; `AxCancel.m` closed the dialog in between). Four of
+those were watched with `WatchNewWindows.m`, which gets WindowServer's events like the curtain does and asks about
+each new window of an app every millisecond. In ms after `open`:
+
+| | 1 | 2 | 3 | 4 |
+| --- | ---: | ---: | ---: | ---: |
+| WindowServer knows the window, and it's behind the curtain a millisecond later | 49 | 48 | 49 | 51 |
+| It's out of the curtain, in no space | 188 | 183 | 182 | 201 |
+| It's on the desktop | 191 | 186 | 183 | 250 |
+| Preview has ordered it in | 195 | 190 | 187 | 201 |
+| On screen | 194 | 190 | 187 | 250 |
+
+In three of the four the dialog left before Preview had ordered it in, 133 to 139 ms after its birth, which is what
+the build before lost. That early only a window without a tile leaves, so that was the exit. It was on the desktop
+1 to 3 ms later, and Preview showed it there. In the fourth, Preview ordered it in as it left: WindowServer had it
+ordered in and in no space, didn't put it on the desktop by itself, and the function moved it when the 50 ms that it
+gives WindowServer were over, like the build before. So a window that is ordered in and in no space isn't always
+one that WindowServer is about to place: asking whether it was ordered in before the request would tell the two
+apart, and save those 50 ms.
+
+With the dialog open, a switch to another workspace took it to the hidden group, and the switch back to the
+desktop, on screen and focused (twice). Two windows of the regular test app of the measurements above
+(`spawn-app regular`, `immediate`) went the usual way: shown behind the curtain, on the desktop 68 and 21 ms later,
+each in its tile. One that its app showed 6.4 s after it had created it (`later:6000`) left the curtain after 5 s,
+was on the desktop 3 ms later, and showed up in its tile when its app showed it. The build before wasn't run again
+on these.
+
+What's left: a window that is in the tree and in no space for another reason is still neither revealed nor
+focused. And a dialog that was lost before the change stays lost until its app closes it or quits. A restart of
+AeroSpace only takes it out of the tree: a window in no space isn't registered.
 
 ### What it costs
 
@@ -1022,3 +1053,6 @@ probe on one clock), `proper.py` (install and restore the layouts). The probe ta
 windows that were opened by hand), `base-keys-*`, `fix-keys-*`, `fix-stress-*` and `stubborn-*` (the frame that
 nobody asked for). The probe of the dialog that nobody saw is in `.local/lost-new-window/`: `LostWindowProbe.m`, and
 `run.sh`, which builds it with `Sources/PrivateApi` of the working tree or of a revision (`./run.sh a753902c`).
+For the installed app: `WatchNewWindows.m` and `AxCancel.m`. And `install/install.py` installs a release with
+`proper.py` once the screen is unlocked and keyboard and mouse are quiet: under the lock screen AeroSpace finds no
+window through AX, so after a restart there nothing could be moved back to its workspace.
