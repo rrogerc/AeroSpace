@@ -1,5 +1,6 @@
 import AppKit
 import Common
+import os
 import PrivateApi
 
 // Potential alternative implementation
@@ -17,6 +18,7 @@ final class MacApp: AbstractApp {
     var lastNativeFocusedWindowId: UInt32? = nil
     private var requests: AppRequestQueue?
     private let enhancedUserInterface: ThreadGuardedValue<EnhancedUserInterface>
+    private let answerPace = AnswerPace()
     private var setFrameJobs: [UInt32: RunLoopJob] = [:]
     @MainActor private static var focusJob: RunLoopJob? = nil
     private var cachedName: String?
@@ -259,7 +261,7 @@ final class MacApp: AbstractApp {
         if let topLeft = frame.topLeft, let size = frame.size {
             NewWindowCurtain.shared.frame(windowId, job, CGRect(origin: topLeft, size: size))
         }
-        let submitted = withWindowAsync(windowId, .cancellable, suppressAnimations: true, job: job) { [enhancedUserInterface, pid] window, job in
+        let submitted = withWindowAsync(windowId, .cancellable, suppressAnimations: true, job: job) { [enhancedUserInterface, answerPace, windows, pid] window, job in
             if let visibility, !visibility.wait(for: job) { return }
             if !newWindows.isEmpty {
                 // This layout doesn't get a new window into its tile, so nobody makes room for it yet
@@ -282,11 +284,31 @@ final class MacApp: AbstractApp {
             }
             try job.checkCancellation()
             // A new window gets its frame unseen, and shows up when it has it: that one must not be animated
-            enhancedUserInterface.threadGuarded.acquireForBatch(askFirst: NewWindowCurtain.shared.isBehind(windowId))
+            let isBehindCurtain = NewWindowCurtain.shared.isBehind(windowId)
+            enhancedUserInterface.threadGuarded.acquireForBatch(askFirst: isBehindCurtain)
             try job.checkCancellation()
-            let moveFirst = bounds.map { update.movesFirst(from: $0, screens: screens) } ?? false
+            let axWindow = windows.threadGuarded[windowId]
+            let answersAtOnce = answerPace.answersAtOnce()
+            var steps = update.steps(
+                from: bounds,
+                screens: screens,
+                isSeen: !isBehindCurtain,
+                isSettled: axWindow?.hasSettledFrame ?? true,
+                answersAtOnce: answersAtOnce,
+            )
+            // An order that takes the window somewhere else on the way must start from where the window is. For
+            // WindowServer that's where it was until the app has sent it its last change, and that can take half
+            // a second (while WindowServer waits for a fence of Zen, it holds the changes of every app). The app
+            // knows better. Not asked of an app that takes a frame to answer
+            if update.isDetour(steps), answersAtOnce, let bounds, let position = window.get(Ax.topLeftCornerAttr),
+               abs(position.x - bounds.minX) >= 1 || abs(position.y - bounds.minY) >= 1
+            {
+                steps = update.steps(from: bounds, screens: screens, isSettled: false)
+            }
+            try job.checkCancellation()
             NewWindowCurtain.shared.asking(windowId, job)
-            try setFrame(window, update.topLeft, update.size, moveFirst: moveFirst, job)
+            defer { axWindow?.lastFrameRequest = .now }
+            try setFrame(window, steps, answerPace, job)
         }
         // The app is gone, and nobody is going to ask it
         if submitted !== job { job.complete() }
@@ -306,9 +328,10 @@ final class MacApp: AbstractApp {
     func setAxFrameForTermination(_ windowId: UInt32, _ topLeft: CGPoint?, _ size: CGSize?) {
         setFrameJobs.removeValue(forKey: windowId)?.cancel()
         let semaphore = DispatchSemaphore(value: 0)
-        let job = withWindowAsync(windowId, .nonCancellable) { [enhancedUserInterface] window, job in
+        let job = withWindowAsync(windowId, .nonCancellable) { [enhancedUserInterface, answerPace] window, job in
             enhancedUserInterface.threadGuarded.acquire()
-            try? setFrame(window, topLeft, size, job)
+            let steps = WindowFrameUpdate(topLeft: topLeft, size: size).steps(from: nil, screens: [])
+            try? setFrame(window, steps, answerPace, job)
             // Termination waits on this semaphore; restore the app's setting before allowing exit.
             enhancedUserInterface.threadGuarded.release()
             semaphore.signal()
@@ -530,6 +553,14 @@ final class MacApp: AbstractApp {
 private final class AxWindow {
     let windowId: UInt32
     let ax: AXUIElement
+    var lastFrameRequest: ContinuousClock.Instant? = nil
+
+    /// WindowServer has the frame that the app has. Not for sure after a request: an app answers it before it has
+    /// sent WindowServer the new frame, which it does when its frame is over (a game: when its next one is). Six
+    /// frames are more than any app took
+    var hasSettledFrame: Bool {
+        lastFrameRequest.map { ContinuousClock.now - $0 >= .milliseconds(100) } ?? true
+    }
     // periphery:ignore
     private let axSubscriptions: [AxSubscription] // keep subscriptions in memory
 
@@ -576,18 +607,56 @@ private func getAxRect(window: AXUIElement, job: RunLoopJob) throws -> Rect? {
     return Rect(topLeftX: topLeftCorner.x, topLeftY: topLeftCorner.y, width: size.width, height: size.height)
 }
 
-private func setFrame(_ window: AXUIElement, _ topLeft: CGPoint?, _ size: CGSize?, moveFirst: Bool = false, _ job: RunLoopJob) throws {
-    if moveFirst, let topLeft, let size { // See WindowFrameUpdate.movesFirst
-        window.set(Ax.topLeftCornerAttr, topLeft)
-        try job.checkCancellation()
-        window.set(Ax.sizeAttr, size)
-        return
+/// The order of the steps: see WindowFrameUpdate.steps
+private func setFrame(_ window: AXUIElement, _ steps: [WindowFrameStep], _ pace: AnswerPace, _ job: RunLoopJob) throws {
+    var previous: WindowFrameStep? = nil
+    for step in steps {
+        if previous != nil { try job.checkCancellation() }
+        switch step {
+            case .move(let topLeft):
+                let start = ContinuousClock.now
+                window.set(Ax.topLeftCornerAttr, topLeft)
+                if case .move = previous { pace.sawMoveRightAfterAnother(answeredAfter: ContinuousClock.now - start) }
+            case .resize(let size):
+                window.set(Ax.sizeAttr, size)
+        }
+        previous = step
     }
-    // Set size and then the position. The order is important https://github.com/nikitabobko/AeroSpace/issues/143
-    //                                                        https://github.com/nikitabobko/AeroSpace/issues/335
-    if let size { window.set(Ax.sizeAttr, size) }
-    try job.checkCancellation()
-    if let topLeft { window.set(Ax.topLeftCornerAttr, topLeft) } else { return }
-    try job.checkCancellation()
-    if let size { window.set(Ax.sizeAttr, size) }
+}
+
+/// Whether the app answers a request when it gets it, or once a frame.
+/// A game takes a request from its run loop between two frames (Godot: 27 ms a request). An app like that shows the
+/// result of every request for a frame, and one more request is one more frame: see WindowFrameRoute.nudged
+final class AnswerPace: Sendable {
+    private struct State {
+        var slowInARow = 0
+        var onceAFrameUntil: ContinuousClock.Instant? = nil
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    /// Half a frame at 60 Hz
+    static let frame: Duration = .milliseconds(8)
+    /// Nothing tells how such an app answers but the request that it's spared. So it gets that request once in a while
+    static let memory: Duration = .seconds(600)
+
+    func answersAtOnce(now: ContinuousClock.Instant = .now) -> Bool {
+        state.withLock { state in state.onceAFrameUntil.map { now >= $0 } ?? true }
+    }
+
+    /// The one request that tells the two kinds of apps apart: a move that is sent the moment the app has answered
+    /// another move. A move is no work for an app, so it answers in a millisecond or two (Ghostty, Zen), unless it
+    /// takes its requests once a frame. Any other request tells nothing: the first one of a frame change waits for
+    /// whatever the app is busy with, a resize takes as long as the layout of the app, and Ghostty takes 8 to 20 ms
+    /// for the move after a resize.
+    /// Twice in a row, because any app can be busy once
+    func sawMoveRightAfterAnother(answeredAfter: Duration, now: ContinuousClock.Instant = .now) {
+        state.withLock { state in
+            if answeredAfter < AnswerPace.frame {
+                state = State()
+                return
+            }
+            state.slowInARow += 1
+            if state.slowInARow >= 2 { state.onceAFrameUntil = now + AnswerPace.memory }
+        }
+    }
 }

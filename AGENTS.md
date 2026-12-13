@@ -129,6 +129,8 @@ Kept as commits on top of `upstream/main` (they replay on every rebase):
     edge (1018 points wide instead of 2022), moved, and then got its size: three steps on screen and two resizes.
     Now it's position, then size. Only if the window stays within one monitor on the way: a window that spans
     monitors is the case of upstream's issue 143, and gets size, position, size as before.
+    (That order showed the wallpaper where the window had been. It's still the order for a window that isn't seen
+    and for one with another monitor in its way: see "Frame changes don't show the wallpaper" below.)
 
   Measured on the game in the right one of two tiles, with six toggles of `fullscreen` before and after (medians):
   the first write is sent 14 ms after the command instead of 100 ms, and WindowServer shows the final frame after
@@ -142,6 +144,90 @@ Kept as commits on top of `upstream/main` (they replay on every rebase):
   points wide) is still written by every layout.
   Tests: `WindowFrameUpdateTest`, `EnhancedUserInterfaceTest`,
   `WorkspaceSwitchPerformanceTest.testCommandCanReuseConfirmedNativeFocus`.
+
+- **Frame changes don't show the wallpaper**: AX has one request for the position of a window and one for its size,
+  and an app shows the result of the first one by itself. So a window that changes both was on screen with only one
+  of them for a frame or more, and if it didn't cover its place like that, the wallpaper showed there. The right one
+  of two tiles that went fullscreen moved to the left half first, with the size of its tile (the entry above), and its
+  own half was bare until it had its size. On the way back it got the size of its tile first, in the left half. The
+  left tile never had it: it keeps its position.
+  Why the first request shows by itself: an app sends WindowServer the first change of a frame at once (it's there
+  5 ms later), and whatever follows before its frame is over together (12 ms after that with a plain AppKit window,
+  later if the resize is a long layout). A game shows every request for a frame of its own.
+  Now the order of the requests is the one whose frames on the way cover the place where the window is before and
+  after (`WindowFrameUpdate.steps` in `Sources/AppBundle/windowServer.swift`, which tries each order on the frames
+  with AppKit's rule for the size, `WindowFrameRoute`):
+  - **Position, then size** for a window that shrinks to the right or down (fullscreen back to the right tile). From
+    its new position the window still covers its tile, and reaches past the screen edge until it has its size.
+  - **Past the edge, size, position** for a window that grows to the left or up (the right tile to fullscreen).
+    AppKit works out an AX resize like a drag of the bottom right corner, which stops at the edge of the screen
+    (`-[NSWindow _frame:resizedFromEdge:withDelta:withEvent:]`, `_NSWindowComputeNormalMaxAllowedMovement`). But
+    only for a window whose edge is on the screen: one that is past the edge already, by a point, gets any size.
+    So the window moves 14 points to the right (the outer gap and a point), gets its size where it is (it grows off
+    screen), and moves to its place. A strip of 14 points is bare on the way instead of the whole tile.
+    A move of one point goes first (`WindowFrameRoute.nudged`): it's the change that shows by itself, and the 14
+    points show up together with the size and the last move, so mostly not at all. Not for an app that takes a
+    frame for every request, where it would only be one more frame: that's an app that answers a move a frame
+    after another move, twice in a row (`AnswerPace` in `Sources/AppBundle/tree/MacApp.swift`). Nothing else tells
+    such an app apart: Ghostty takes 8 to 20 ms for the move after a resize too.
+  - **Size, a point further, size, position** for a tile that is too far from the edge to reach past it (one with a
+    neighbor on its right): it grows as far as the edge, where the size is clamped, and from there like above. It
+    covers its place all the way, and its app lays it out twice. If the window covers its place from its new
+    position with the clamped size already, it's upstream's size, position, size (the middle one of three columns).
+  - The order of before if that leaves nothing bare, for small changes (one more request has to keep more than
+    16 points covered, one more resize 64), for a window that isn't seen (a new one behind the curtain), and
+    wherever a frame on the way would reach into another monitor.
+
+  The orders that take the window past the edge end with the size once more: an app that keeps its windows on the
+  screen has the size of before the move then, and gets it like in upstream's order. And they need the frame that
+  the window really has. WindowServer has it a frame or two after the app has answered, and the refresh that follows
+  every change asks for the same frame again: with a frame of before, the window would go past the edge once more,
+  and leave its place for a frame (in 25 of 30 tries on the test window, with the order sent twice, 45 ms apart). So
+  for 100 ms after a request to a window, it gets the order of before, which changes nothing if the window is where
+  it should be (`AxWindow.hasSettledFrame`). And after that the app is asked for the position of the window before
+  it's sent past the edge (`WindowFrameUpdate.isDetour`, in `MacApp.setAxFrame`): WindowServer can be behind for
+  half a second, while it waits for a fence of Zen (see "Workspace switches don't wait for an app that is busy"). An
+  app answers that in a millisecond. One that takes a frame for every request isn't asked.
+
+  Filmed with ScreenCaptureKit at 60 Hz, on a test window 13 points from the right and the bottom edge of the
+  screen (macOS 27.2.1, one Studio Display). The place of the window bare, before and after:
+
+  | Test app | To fullscreen, before | After | And back, before | After |
+  | --- | --- | --- | --- | --- |
+  | Plain AppKit | 1 frame, in 6 of 10 | 1 point for a frame in 19 of 25, 14 points in 1 | 1 frame, in 6 of 10 | never (10) |
+  | 40 ms to lay out a resize | 3 or 4 frames, 10 of 10 | 1 point for 2 or 3 frames, 14 points for one more in 5 of 10 | 1 frame, in 7 of 10 | never (10) |
+  | A frame for every request | 1 to 5 frames, 8 of 8 | 14 points for 2 to 7 frames | 1 to 6 frames, in 7 of 8 | never (8) |
+
+  (Filmed before the orders that go past the edge got their last size request. It changes nothing for these
+  windows: they have the size by then.)
+  On the way back the window is over the outer gap instead, for one to four frames. The last frame is on screen
+  about as early as before with the first two apps (42 ms after the first request instead of 45, and 83 instead of
+  76), and a request later with the third: 159 ms instead of 104 to fullscreen, 102 instead of 98 back. That's the
+  price for a game: one more request on the way to fullscreen from the right or the bottom tile.
+  On real windows, parked on a workspace that isn't shown (the frames that WindowServer had, 6 tries with Ghostty
+  and 3 with Zen): before, Ghostty had the frame with its half bare in 5 of 6 tries to fullscreen and in 6 of 6 back.
+  After, the frame with one point in 6 of 6, and none with the tile bare on the way back. Zen: one point or nothing
+  on the way. Both get their size past the edge (1045 + 2022). Zen has `AXEnhancedUserInterface` enabled, and a
+  probe that doesn't disable it first (AeroSpace does) gets every request animated, and a window between two frames.
+  And through `MacApp.setAxFrame` itself, built into a tool (`LiveSmoke.swift`) that sends frames to an invisible
+  window: every frame arrived for the right tile, the lower right quarter, a tile with a neighbor on its right, the
+  left tile and `fullscreen --width 0.66`, on a plain window, a slow one and one of an app that takes a frame for
+  every request. That app got the move of one point twice, and not after that. A frame that followed another one
+  within 100 ms got the order of before, and so did a window that had been moved by another AX client a moment
+  before, where WindowServer still had its old position (3 of 4 tries: in the fourth it had the new one).
+  Not checked on the installed build yet: that takes a restart of AeroSpace and the screen.
+  What's left: the 14 points with a game (and for a frame, every other time, with an app that keeps the main thread
+  for its layout), a tile in the middle that an app lays out twice, a monitor next to the edge (the order of
+  before, with the flash), and two changes of one window within 100 ms (the order of before for the second). With
+  a visible Dock the edge that counts may be another one: not tried, the Dock is hidden here. The window would get
+  its size late then, with the last request.
+  Probes are in the ignored directory `.local/fullscreen-flash/`: `ClampProbe.m` (AppKit's rule, on an invisible
+  window), `AxSeq.m` (requests to a window, and the frames of WindowServer meanwhile), `probe.py` and `seq.py` (the
+  same many times), `Scene.m`, `Record.m` and `corner.py` (the filmed test windows, recordings `plain-1`, `plain-2`,
+  `slow-2`, `paced-1`), `real.sh` (a real parked window), `trial.sh` (a release of the working tree in a clone),
+  `LiveSmoke.swift` (the tool above, built in that clone).
+  Tests: `WindowFrameUpdateTest.testWindowThatGrowsToTheLeftGetsItsSizePastTheEdgeOfTheScreen` with the fourteen tests
+  after it.
 
 - **Workspace switches don't wait for an app that is busy**: before a switch, AeroSpace asks the frontmost app which
   of its windows has the focus, unless WindowServer shows it, and the answer comes after whatever the app is still
