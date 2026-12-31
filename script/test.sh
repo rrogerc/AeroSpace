@@ -1,18 +1,8 @@
-#!/usr/bin/env bash
+#!/bin/bash
+# The tests, and the format of the code
+set -euo pipefail
 cd "$(dirname "$0")/.."
-source ./script/setup.sh
 
-./script/build-debug.sh -Xswiftc -warnings-as-errors
-./script/swift-test.sh
-
-./.debug/aerospace -h > /dev/null
-./.debug/aerospace --help > /dev/null
-./.debug/aerospace -v | grep -q "0.0.0-SNAPSHOT SNAPSHOT"
-./.debug/aerospace --version | grep -q "0.0.0-SNAPSHOT SNAPSHOT"
-
-./script/lint.sh
-./script/generate.sh
-./script/check-uncommitted-files.sh
-
-echo
-echo "✅ All tests have passed successfully"
+swift test
+swift format lint --strict --recursive Sources Tests Package.swift
+echo "All is well"
