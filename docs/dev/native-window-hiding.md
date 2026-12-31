@@ -1,5 +1,7 @@
 # Native window hiding investigation
 
+**Since macOS 27.3 none of this works**: see "macOS 27.3 rejects all of it" at the end.
+
 Checked on 2026-09-29, on macOS 26.5.1 (25F80), with one Studio Display and one
 normal macOS desktop. `csrutil status` reported SIP enabled before and after the
 tests.
@@ -1094,3 +1096,60 @@ nobody asked for). The probe of the dialog that nobody saw is in `.local/lost-ne
 For the installed app: `WatchNewWindows.m` and `AxCancel.m`. And `install/install.py` installs a release with
 `proper.py` once the screen is unlocked and keyboard and mouse are quiet: under the lock screen AeroSpace finds no
 window through AX, so after a restart there nothing could be moved back to its workspace.
+
+## macOS 27.3 rejects all of it (2026-12-30)
+
+Checked on macOS 27.3.1 (26C91), minutes after the update from 27.2.1, with SIP enabled.
+
+Every operation of `WorkspaceGroups.m` and `WorkspaceVisibility.m` that touches a window is carried out by
+WindowManager. It now logs `Rejecting bridged window management operation <name> from (<pid>) <app>` and does nothing.
+There were 22 of these for AeroSpace in the first minutes after the update, and none in the log from before it. The
+handlers in WindowManager have nothing left in them but that line and the error `bridgedOperationsDisabled`: they
+don't look at who asks, so no permission, signature or entitlement helps. yabai has the same rejection since a beta
+of 27.3 (asmvik/yabai#2853).
+
+### Why it was felt as lag
+
+The classes and functions are all still there, so AeroSpace took the API for available. A move is asynchronous and
+doesn't report the rejection. `assignWindowsToSpace` waited its whole second for the window to arrive, the worker
+fell back to corner hiding, and tried again on the first switch after 5 s. Of the 50 hotkeys that were pressed right
+after the update, 5 froze for 836 to 1023 ms, and 5 more waited behind those (119 to 780 ms). With
+`enable-native-window-hiding = false`, the next 62 took 5 ms (the median) and 13 ms at most.
+
+### How AeroSpace finds out
+
+A synchronous operation has an answer, and the answer is nil if it's rejected.
+`SLSBridgedCopyManagedDisplaysOperation` changes nothing, needs no arguments, and takes 0.2 to 6 ms (20 ms if it's the
+first thing that a process asks WindowManager). So `AeroSpaceNativeVisibilityAvailable` asks it, and without an answer
+everything takes the way of a missing API. Hiding a window with the functions of `WorkspaceGroups.m`, on a test
+window: failed after 1002 ms before, and at once now. Not checked: a macOS that takes the operations, there was none
+left to try. But carried out in our own process (`invokeFallback`, which is what WindowManager used to call), the
+question does have an answer.
+
+### What else was tried
+
+From an ordinary process, on unseen windows, with a group of its own as the target. WindowServer still does all of
+this for the windows of the process that asks, and for no others:
+
+| Call | On its own window | On a window of another app |
+| --- | --- | --- |
+| `SLSSpaceAddWindowsAndRemoveFromSpaces`, `SLSAddWindowsToSpaces`, `SLSTransactionAddWindowToSpaceAndRemoveFromSpaces`, `SLSTransactionAddWindowToSpace` | moves it into the group | nothing |
+| `SLSSetWindowAlpha`, `SLSTransactionSetWindowAlpha` | changes its alpha | nothing |
+| `SLSOrderWindow` | returns 0 | error 1000 |
+| `SLSMoveWindowsToManagedSpace`, `SLSRemoveWindowsFromSpaces`, `SLSSpaceSetCompatID` with `SLSSetWindowListWorkspace`, `SLSProcessAssignToSpace` | nothing | nothing, which proves nothing |
+
+`SLSTransactionSetWindowSystemAlpha` wasn't judged: its effect doesn't show in CGWindowList.
+
+According to the yabai issue, `SLSMoveWindowsToManagedSpace` still works from the connection of the Dock, which takes
+a partly disabled SIP, and `SLSProcessAssignToSpace` works with a normal desktop, but only for all windows of an app
+at once. Neither was tried here.
+
+### What's lost
+
+Hidden windows are in the corner of the screen again, and what was built on the groups is off: the active look of a
+revealed window (the shadow blinks on a switch), both workspaces in one frame, and the curtain (a new window shows up
+where its app puts it, and moves to its tile after that).
+
+Probe sources are in the ignored directory `.local/macos-27.3-rejection/`: `alt.m` and `alpha.m` (the calls of the table), `check.m`
+(the availability check and the time that hiding takes, built with `Sources/PrivateApi`), and `positive.m` (the
+question, rejected and carried out).

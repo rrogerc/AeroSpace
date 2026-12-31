@@ -23,6 +23,9 @@ static Class createSpaceClass, moveWindowsClass, destroySpaceClass;
 @protocol AeroNativeSpaceResult <NSObject>
 - (uint64_t)spaceID;
 @end
+@protocol AeroNativeSpaceQuestion <NSObject>
+- (id)performWithWMBridgeDelegate;
+@end
 
 // Check the ABI before calling an Objective-C entry point absent from the SDK.
 static bool hasMethod(Class cls, NSString *name, unsigned arguments, char resultType) {
@@ -31,6 +34,21 @@ static bool hasMethod(Class cls, NSString *name, unsigned arguments, char result
     char type[16] = {0};
     method_getReturnType(method, type, sizeof(type));
     return type[0] == resultType;
+}
+
+// The operations are carried out by WindowManager. Since macOS 27.3 it rejects every one of them, whoever asks, and a
+// move doesn't say so: the window stays where it is, and whoever waits for it to move waits for the whole timeout.
+// A question has an answer, unless it's rejected too. This one changes nothing
+static bool windowManagerTakesOperations(void) {
+    Class question = NSClassFromString(@"SLSBridgedCopyManagedDisplaysOperation");
+    if (!hasMethod(question, @"performWithWMBridgeDelegate", 2, '@')) return false;
+    @autoreleasepool {
+        @try {
+            return [(id<AeroNativeSpaceQuestion>)[[question alloc] init] performWithWMBridgeDelegate] != nil;
+        } @catch (NSException *exception) {
+            return false;
+        }
+    }
 }
 
 bool AeroSpaceNativeVisibilityAvailable(void) {
@@ -52,7 +70,8 @@ bool AeroSpaceNativeVisibilityAvailable(void) {
             hasMethod(moveWindowsClass, @"initWithWindows:spaceID:", 4, '@') &&
             hasMethod(moveWindowsClass, @"performWithWMBridgeDelegate", 2, 'v') &&
             hasMethod(destroySpaceClass, @"initWithSpaceID:", 3, '@') &&
-            hasMethod(destroySpaceClass, @"performWithWMBridgeDelegate", 2, 'v');
+            hasMethod(destroySpaceClass, @"performWithWMBridgeDelegate", 2, 'v') &&
+            windowManagerTakesOperations();
     });
     return available;
 }

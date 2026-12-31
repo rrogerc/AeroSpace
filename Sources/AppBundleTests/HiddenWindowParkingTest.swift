@@ -45,6 +45,23 @@ final class HiddenWindowParkingTest: XCTestCase {
         XCTAssertEqual(driver.read { $0.memberships }, [10: [1], 20: [1]])
     }
 
+    /// macOS 27.3 has the private API, but WindowManager rejects every operation. AeroSpaceNativeVisibilityAvailable
+    /// finds out, and the driver has no display then. A switch used to wait a second for a window that never moved
+    func testWithoutThePrivateApiNoSwitchWaitsForIt() async {
+        let driver = HiddenParkingTestDriver()
+        driver.mutate { $0.layout = nil }
+        let worker = HiddenWindowParkingWorker(driver: driver, didRecover: {})
+        for visible: UInt32 in [10, 20, 10] {
+            guard case .offscreen = await worker.apply(windows(visible)) else {
+                return XCTFail("The windows go to the corner of the screen instead")
+            }
+        }
+        XCTAssertTrue(driver.read { $0.created.isEmpty && $0.calls.isEmpty && $0.restores.isEmpty })
+        let context = await worker.context()
+        XCTAssertNil(context.home)
+        XCTAssertNil(context.group)
+    }
+
     func testWindowThatGetsTheFocusLooksActiveBeforeItIsRevealed() async {
         let driver = HiddenParkingTestDriver()
         let worker = HiddenWindowParkingWorker(driver: driver, didRecover: {})

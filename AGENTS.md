@@ -84,6 +84,16 @@ Kept as commits on top of `upstream/main` (they replay on every rebase):
   The earlier environment-variable
   native-Space/group experiments remain available separately; this config option takes precedence over them.
   Investigation and live-test evidence: `docs/dev/native-window-hiding.md`.
+- **No native window hiding since macOS 27.3**: WindowManager rejects every bridged operation there, whoever asks
+  (`Rejecting bridged window management operation` in its log), and with SIP enabled no other call that was tried
+  hides or moves a window of another app. The private API is still there and a move doesn't report the rejection. So
+  AeroSpace waited a second for windows that never moved, fell back to corner hiding, and tried again 5 s later: 10 of
+  50 hotkeys took 119 to 1023 ms. Now `AeroSpaceNativeVisibilityAvailable` asks WindowManager a harmless
+  question first, which takes a millisecond and has no answer if it's rejected (`windowManagerTakesOperations` in
+  `Sources/PrivateApi/WorkspaceVisibility.m`). Then `enable-native-window-hiding` has no effect, and neither have the
+  entries that need it: the window shadow that doesn't blink, both workspaces in one frame, and new windows in their
+  tile. Details: "macOS 27.3 rejects all of it" in `docs/dev/native-window-hiding.md`.
+  Tests: `HiddenWindowParkingTest.testWithoutThePrivateApiNoSwitchWaitsForIt`.
 - **Commands don't wait for a frontmost app that shows no window**: before a command runs, AeroSpace asks the frontmost
   app for its focused window. After a switch to an empty workspace that's still the app of the previous workspace, with
   its window hidden. A game there (Slay the Spire 2, Godot) answers AX only between frames, and with its window off
