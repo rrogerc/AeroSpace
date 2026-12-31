@@ -30,7 +30,7 @@ final class EdgeLine {
         line.hasShadow = false
         line.ignoresMouseEvents = true
         line.level = .floating  // Above the hidden windows, and below the menu bar
-        line.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        line.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .stationary, .ignoresCycle]
         line.orderFrontRegardless()
         return line
     }
