@@ -329,6 +329,33 @@ import Testing
         #expect(manager.world.focused == "2")
     }
 
+    /// It was minimized, and the app tells that after its other window has the keyboard
+    @Test func theKeyboardComesBackFromAnotherWindowOfTheApp() async throws {
+        try await manager.type("workspace 2")
+        for window: WindowID in [3, 4] {
+            browser.open(window)
+            await manager.notice(browser)
+        }
+        browser.focus(2)
+        await manager.notice(browser)
+        #expect(manager.world.focused == "1")
+        browser.content[4]?.isMinimized = true
+        await manager.notice(browser)
+        #expect(manager.world.focused == "2" && browser.focused == 3)
+    }
+
+    @Test func aWindowThatClosesOnTheLastWorkspaceDoesNotUndoAClick() async throws {
+        try await manager.type("workspace 2")
+        music.open(3)
+        await manager.notice(music)
+        terminal.focus(1)
+        await manager.notice(terminal)
+        try await manager.type("workspace 2")
+        browser.shut(2)
+        await manager.notice(browser)
+        #expect(manager.world.focused == "2")
+    }
+
     @Test func aWindowThatClosesOnTheLastWorkspaceDoesNotUndoASwitch() async throws {
         try await manager.type("workspace 2")
         browser.shut(2)
@@ -349,6 +376,115 @@ import Testing
     }
 
     // MARK: - What macOS does with windows
+
+    /// macOS picks the terminal on the other workspace then
+    @Test func hidingAnAppStaysOnTheWorkspace() async throws {
+        try await manager.type("workspace 2")
+        for (app, window) in [(music, 3), (browser, 4), (browser, 5)] as [(FakeApp, WindowID)] {
+            app.open(window)
+            await manager.notice(app)
+        }
+        browser.isHidden = true
+        mac.frontmostApp = terminal.pid
+        await manager.notice(terminal)
+        #expect(manager.world.focused == "2" && frame(3) == whole)
+        #expect(mac.frontmostApp == music.pid && browser.isHidden)
+    }
+
+    @Test func hidingTheLastAppStaysOnTheEmptyWorkspace() async throws {
+        try await manager.type("workspace 2")
+        music.open(3)
+        await manager.notice(music)
+        music.isHidden = true
+        mac.frontmostApp = terminal.pid
+        await manager.notice(terminal)
+        #expect(manager.world.focused == "2" && manager.world.focusedWindow == nil)
+    }
+
+    /// The app gives the keyboard to its window on the other workspace then
+    @Test func minimizingAWindowStaysOnTheWorkspace() async throws {
+        try await manager.type("workspace 2")
+        for (app, window) in [(music, 3), (browser, 4)] as [(FakeApp, WindowID)] {
+            app.open(window)
+            await manager.notice(app)
+        }
+        browser.content[4]?.isMinimized = true
+        browser.focused = 2
+        await manager.notice(browser)
+        #expect(manager.world.focused == "2" && frame(3) == whole)
+        #expect(mac.frontmostApp == music.pid)
+    }
+
+    /// It does that because somebody switches to another app, before or after AeroSpace knows of the switch
+    @Test(arguments: [Window.State.minimized, .hidden], [true, false])
+    func anAppThatHidesItselfDoesNotUndoTheSwitch(_ state: Window.State, _ isLate: Bool) async throws {
+        try await manager.type("workspace 2")
+        for (app, window) in [(music, 3), (browser, 4)] as [(FakeApp, WindowID)] {
+            app.open(window)
+            await manager.notice(app)
+        }
+        manager.switchedFrom = browser.pid
+        terminal.focus(1)
+        if isLate { await manager.notice(terminal) }
+        await set(state, 4, of: browser)
+        await manager.notice()
+        #expect(manager.world.focused == "1" && mac.frontmostApp == terminal.pid)
+    }
+
+    private func set(_ state: Window.State?, _ window: WindowID, of app: FakeApp) async {
+        app.isHidden = state == .hidden
+        app.content[window]?.isMinimized = state == .minimized
+        app.content[window]?.isNativeFullscreen = state == .fullscreen
+        await manager.notice(app)
+    }
+
+    /// 1 on the left, and 2 above 3 on the right. The terminal has the keyboard
+    private func openThird() async throws -> World {
+        music.open(3)
+        await manager.notice(music)
+        try await manager.type("resize +100", "focus left", "resize +100")
+        return manager.world
+    }
+
+    @Test(arguments: [Window.State.minimized, .hidden, .fullscreen])
+    func aWindowThatComesBackGetsItsOldTile(_ state: Window.State) async throws {
+        let before = try await openThird()
+        await set(state, 2, of: browser)
+        #expect(!manager.world.isTiled(2) && manager.world.isTiled(3))
+        try await manager.type("workspace 5", "workspace 1")
+        await set(nil, 2, of: browser)
+        #expect(manager.world.workspaces == before.workspaces)
+    }
+
+    @Test(arguments: [Window.State.minimized, .hidden, .fullscreen])
+    func aCommandMeanwhileCountsMoreThanTheOldTile(_ state: Window.State) async throws {
+        _ = try await openThird()
+        await set(state, 2, of: browser)
+        try await manager.type("toggle-split")
+        await set(nil, 2, of: browser)
+        #expect(manager.world.isTiled(2))
+        #expect(frame(3)?.width == whole.width)
+    }
+
+    /// Its app brings it back by itself
+    @Test func aWindowThatComesBackDoesNotTakeTheFocus() async throws {
+        await set(.minimized, 2, of: browser)
+        await manager.notice(terminal)
+        #expect(manager.keyWindow == 1)
+        await set(nil, 2, of: browser)
+        #expect(manager.world.focusedWindow == 1)
+        #expect(frame(1) == left && frame(2) == right)
+    }
+
+    @Test func nativeFullscreenWindowsComeBackOneByOne() async throws {
+        let before = try await openThird()
+        await set(.fullscreen, 2, of: browser)
+        await set(.fullscreen, 3, of: music)
+        await set(nil, 2, of: browser)
+        #expect(manager.world.isTiled(2) && !manager.world.isTiled(3))
+        await set(nil, 3, of: music)
+        #expect(manager.world.workspaces == before.workspaces)
+    }
 
     @Test func aMinimizedWindowComesBackWhereTheUserIs() async throws {
         browser.content[2]?.isMinimized = true

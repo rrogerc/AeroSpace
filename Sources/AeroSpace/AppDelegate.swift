@@ -60,6 +60,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     MainActor.assumeIsolated { WindowManager.shared.refresh(pid.map { .apps([$0]) } ?? .all) }
                 })
         }
+        // An app that the user hides leaves the front, and is hidden within three milliseconds. One that hides itself,
+        // because the user has switched to another one, takes eleven or more
+        observations.append(
+            workspace.notificationCenter.addObserver(
+                forName: NSWorkspace.didDeactivateApplicationNotification, object: nil, queue: .main
+            ) { event in
+                guard let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(5), tolerance: .zero)
+                    WindowManager.shared.switchedFrom = app.isHidden ? nil : app.processIdentifier
+                }
+            })
         // Some apps quit without a notification (Clock), but all of them leave this list
         observations.append(
             workspace.observe(\.runningApplications, options: [.old, .new]) { _, change in

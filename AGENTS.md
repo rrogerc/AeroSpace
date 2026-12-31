@@ -59,9 +59,11 @@ Frames:
 - A move by AeroSpace sends the same notifications as a drag with the mouse (`App.wasJustMoved`).
 
 Focus:
-- When an app quits, macOS activates another one, on any workspace (`isMacOSFallback`). And when a window closes, its app
-  gives the keyboard to another one of its windows, wherever that is. WindowServer still has the closed window for a
-  quarter of a second, while it fades out, and only the app knows (`App.exists`).
+- When an app quits or is hidden, macOS activates another one, on any workspace (`isMacOSFallback`). And when a window
+  is closed or minimized, its app gives the keyboard to another one of its windows, wherever that is. WindowServer
+  still has a closed window for a quarter of a second, while it fades out, and only the app knows (`noticeDeparture`).
+- Some apps hide or minimize themselves when the user switches to another one. They leave the front first, and are hidden
+  11 to 26 ms later. With an app that the user hides, it's 3 ms at most (`switchedFrom`).
 - The public API activates an app with whatever window it had last. `PrivateAPI.focus` names the window. If Apple
   removes it, the public way takes over.
 - A slow app can come to the front after the next command. `follow` doesn't let that undo the command.

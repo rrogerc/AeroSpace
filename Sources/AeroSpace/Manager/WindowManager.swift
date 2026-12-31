@@ -29,12 +29,16 @@ final class WindowManager {
     // of them: an app takes a moment to react
     var keyWindow: WindowID?
     var frontApp: pid_t?
-    var focusedWindowDied: ContinuousClock.Instant?
+    /// When the focused window was closed, minimized, or hidden
+    var focusedWindowLeft: ContinuousClock.Instant?
+    /// The app that was in front before, unless it was hidden there. Then nobody has switched to another one: macOS has
+    /// picked it
+    var switchedFrom: pid_t?
     /// When AeroSpace gave the keyboard to a window, until macOS says that the window has it
     var given: [WindowID: ContinuousClock.Instant] = [:]
     var focusing: AppThread.Job?
-    /// When macOS gave the keyboard to another workspace
-    var lastFollowed: ContinuousClock.Instant?
+    /// The window that had the focus when macOS gave the keyboard to another workspace
+    var followed: (from: WindowID?, at: ContinuousClock.Instant)?
 
     /// The window that follows the mouse. It gets its frame when it's dropped
     var dragged: WindowID?
@@ -44,9 +48,9 @@ final class WindowManager {
     var arriving: [WindowID: ContinuousClock.Instant] = [:]
     var parking: Task<Void, Never>?
 
-    /// The world before windows went missing. While the screen is locked, accessibility doesn't see any window, as if
-    /// all of them had been closed. When they show up again, they go back to where they were, unless a command has
-    /// changed the layout since then. A restart of AeroSpace looks the same: see `SavedWorld`
+    /// The world before windows left. The ones that come back get their old tiles, unless a command has changed the
+    /// layout since then: a minimized window, a hidden app, or all windows after the screen was locked, when
+    /// accessibility doesn't see any. A restart of AeroSpace looks the same: see `SavedWorld`
     var backup: World?
 
     private var commands: [(needsFocus: Bool, run: () -> Void)] = []
@@ -104,7 +108,7 @@ final class WindowManager {
     }
 
     private func apply(changesSince before: World) {
-        if world.workspaces.mapValues(\.tiles) != before.workspaces.mapValues(\.tiles) { backup = nil }
+        if !world.isArranged(like: before) { backup = nil }
         layout()
         if world.focusedWindow != before.focusedWindow { giveKeyboard(to: world.focusedWindow) }
         moveMouse(from: before)

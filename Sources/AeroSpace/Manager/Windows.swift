@@ -65,20 +65,33 @@ extension WindowManager {
     }
 
     func died(_ id: WindowID) {
-        guard let window = windows.removeValue(forKey: id) else { return }
+        if let window = windows.removeValue(forKey: id) { takeAway(id, of: window.app) }
+    }
+
+    /// The window was closed, minimized, or hidden with its app. The other ones of its workspace take its place, and
+    /// one of them the keyboard
+    private func takeAway(_ id: WindowID, of app: any App) {
         given[id] = nil
-        if world.focusedWindow == id { focusedWindowDied = .now }
         guard let workspace = world.workspace(of: id) else { return }
-        // Windows go missing one after the other. The backup has all of them
-        let saved = Set(backup?.workspaces.values.flatMap(\.windows) ?? [])
-        if !world.workspaces.values.flatMap(\.windows).allSatisfy(saved.contains) { backup = world }
+        // Some games hide or minimize themselves when somebody switches to another app. The keyboard stays there then
+        let isLeftBehind = windows[id] != nil && switchedFrom == app.pid
+        if world.focusedWindow == id && !isLeftBehind { focusedWindowLeft = .now }
+        backUp()
         world.remove(id)
-        // The workspace keeps the keyboard, also if macOS has already given it to an app somewhere else
-        let hasLostKeyboard = workspace == world.previous && lastFollowed.map { .now - $0 < .seconds(1) } == true
+        if isLeftBehind { return }
+        // The workspace keeps the keyboard, also if macOS has already given it to a window somewhere else
+        let hasLostKeyboard =
+            workspace == world.previous && followed.map { $0.from == id && .now - $0.at < .seconds(1) } == true
         guard workspace == world.focused || hasLostKeyboard else { return }
         world.show(workspace)
-        // Not if the app has the keyboard already: closing a popup of Reminders would raise its window again and again
-        if let next = world.focusedWindow, windows[next]?.app.pid != window.app.pid { giveKeyboard(to: next) }
+        // Not if the app does that by itself: closing a popup of Reminders would raise its window again and again
+        if let next = world.focusedWindow, hasLostKeyboard || windows[next]?.app.pid != app.pid { giveKeyboard(to: next) }
+    }
+
+    /// Before a window loses its tile. They often go one after the other, and the backup has all of them
+    private func backUp() {
+        let saved = Set(backup?.workspaces.values.flatMap(\.windows) ?? [])
+        if !world.workspaces.values.flatMap(\.windows).allSatisfy(saved.contains) { backup = world }
     }
 
     /// Follows what the user did with the buttons of macOS, and with "Hide" in the menu of an app
@@ -90,10 +103,14 @@ extension WindowManager {
             window.floats = floats(kind, window.app)
             return place(window, id)
         }
-        let isFullscreen = try await window.app.isNativeFullscreen(id)
-        let isMinimized = isFullscreen ? false : try await window.app.isMinimized(id)
         let state: Window.State? =
-            isFullscreen ? .fullscreen : isMinimized ? .minimized : window.app.isHidden ? .hidden : nil
+            if window.app.isHidden {
+                .hidden
+            } else if try await window.app.isNativeFullscreen(id) {
+                .fullscreen
+            } else {
+                try await window.app.isMinimized(id) ? .minimized : nil
+            }
         guard state != window.state, windows[id] === window else { return }
         window.state = state
         let workspace = world.workspace(of: id) ?? window.home ?? world.focused
@@ -101,12 +118,19 @@ extension WindowManager {
         case .minimized, .hidden:
             // A minimized window comes back where the user is, and the windows of a hidden app where they were
             window.home = state == .hidden ? workspace : nil
-            world.remove(id)
+            takeAway(id, of: window.app)
         case .fullscreen, nil:
             window.home = nil
-            if world.workspace(of: id) == nil { world.add(id, to: workspace, tiled: false) }
+            let focused = world.focusedWindow
+            if state == .fullscreen { backUp() }
+            if let backup, backup.workspace(of: id) == workspace, !world.isTiled(id) {
+                world.bringBack(id, from: backup)
+            } else if world.workspace(of: id) == nil {
+                world.add(id, to: workspace, tiled: false)
+            }
             world.setTiled(id, state == nil && !window.floats)
-            if id == keyWindow { world.focus(id) }  // Somebody switched to it, and that's why it comes back
+            // If it has the keyboard, somebody switched to it, and that's why it comes back
+            if let focused = id == keyWindow ? id : focused { world.focus(focused) }
         }
     }
 }

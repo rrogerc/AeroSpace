@@ -98,6 +98,12 @@ nonisolated extension World {
 
     func isTiled(_ window: WindowID) -> Bool { workspaces.values.contains { $0.isTiled(window) } }
 
+    /// The same tiles, whoever has the keyboard
+    func isArranged(like other: World) -> Bool {
+        workspaces.compactMapValues(\.tiles) == other.workspaces.compactMapValues(\.tiles)
+            && workspaces.compactMapValues(\.fullscreen) == other.workspaces.compactMapValues(\.fullscreen)
+    }
+
     func monitor(of workspace: String) -> Monitor { monitors[monitorIndex(of: workspace)] }
 
     private func monitorIndex(of workspace: String) -> Int {
@@ -210,13 +216,18 @@ nonisolated extension World {
         forgetEmptyWorkspaces()
     }
 
-    /// A window of the backup exists again, and goes back to its workspace. The layout of before comes back with it,
-    /// unless other windows have moved in since then
+    /// A window goes back to where it is in the backup. The layout of before comes back with it, unless other windows
+    /// have moved in since then
     mutating func bringBack(_ window: WindowID, from backup: World) {
         guard let name = backup.workspace(of: window), var workspace = backup.workspaces[name] else { return }
-        let windows = Set(workspaces[name]?.windows ?? []).union([window])
-        if !windows.isSubset(of: workspace.windows) { return add(window, to: name, tiled: backup.isTiled(window)) }
-        for other in workspace.windows where !windows.contains(other) { workspace.remove(other) }
+        remove(window)  // It may be there without its tile
+        let others = workspaces[name]?.windows ?? []
+        if !Set(others).isSubset(of: workspace.windows) {
+            return add(window, to: name, tiled: backup.isTiled(window))
+        }
+        // Others may still be away, or without a tile
+        workspace.tiles = workspace.tiles?.filter { $0 == window || isTiled($0) }
+        workspace.windows.removeAll { $0 != window && !others.contains($0) }
         workspace.monitor = workspaces[name]?.monitor ?? workspace.monitor
         workspaces[name] = workspace
     }
