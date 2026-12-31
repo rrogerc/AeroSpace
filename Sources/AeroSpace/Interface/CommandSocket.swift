@@ -1,7 +1,7 @@
 import Foundation
 
-/// How the command line reaches the running app: one line of text there, and an answer back. It takes the commands of
-/// the config, `state` for everything that AeroSpace knows as JSON, and `version`
+/// How the command line reaches the running app: a text there, and an answer back. It takes the commands of the config,
+/// `state` for everything that AeroSpace knows as JSON, and `version`
 nonisolated enum CommandSocket {
     private static let path = supportDirectory.appending(path: "socket").path
 
@@ -14,15 +14,28 @@ nonisolated enum CommandSocket {
         }
     }
 
+    /// Every text ends with a zero byte. The other side could close the connection instead, but once in thirty thousand
+    /// times, macOS doesn't tell that
+    static func receive(from connection: Int32) -> String {
+        var text: [UInt8] = []
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while text.last != 0 {
+            let count = read(connection, &buffer, buffer.count)
+            if count <= 0 { break }
+            text += buffer.prefix(count)
+        }
+        return String(decoding: text.prefix { $0 != 0 }, as: UTF8.self)
+    }
+
+    static func send(_ text: String, to connection: FileHandle) { try? connection.write(contentsOf: Data(text.utf8 + [0])) }
+
     // MARK: - The command line
 
     static func send(_ command: String) -> (answer: String, isFine: Bool) {
         let connection = socket(AF_UNIX, SOCK_STREAM, 0)
         guard withAddress({ connect(connection, $0, $1) }) == 0 else { return ("AeroSpace isn't running", false) }
-        let file = FileHandle(fileDescriptor: connection, closeOnDealloc: true)
-        try? file.write(contentsOf: Data(command.utf8))
-        shutdown(connection, SHUT_WR)
-        let answer = (try? file.readToEnd()).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        send(command, to: FileHandle(fileDescriptor: connection))
+        let answer = receive(from: connection)
         return (String(answer.dropFirst()), answer.first == "+")
     }
 
@@ -45,11 +58,12 @@ nonisolated enum CommandSocket {
 
     private static func answer(_ connection: Int32, _ manager: WindowManager) {
         let file = FileHandle(fileDescriptor: connection, closeOnDealloc: true)
-        let command = (try? file.readToEnd()).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let command = receive(from: connection)
         Task { @MainActor in
             let answer: String
             do { answer = "+" + (try await run(command, manager)) } catch { answer = "-\(error)" }
-            try? file.write(contentsOf: Data(answer.utf8))
+            // Not here: somebody who doesn't read the answer would hold up everything
+            DispatchQueue.global().async { send(answer, to: file) }
         }
     }
 
